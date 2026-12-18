@@ -40,5 +40,13 @@ test('ice uses pale smooth shards while rocks use rough earthy fragments', () =>
   const rock = root.children.find(child => child.visible && child instanceof THREE.Mesh) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
   assert.ok(rock.material.color.r > rock.material.color.b);
   assert.ok(rock.material.roughness > iceRoughness);
+  effects.reset();
+  effects.burst(new THREE.Vector3(), { kind: 'metal', scale: 1 });
+  const metal = root.children.find(child => child.visible && child instanceof THREE.Mesh) as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>;
+  assert.ok(metal.material.metalness > 0.5);
+  assert.ok(metal.material.color.b > metal.material.color.r);
+  effects.reset();
+  effects.burst(new THREE.Vector3(), { kind: 'asteroid', scale: 1 });
+  assert.equal(rock.material.metalness, 0, 'reused fragments must lose their metallic appearance');
   effects.dispose();
 });

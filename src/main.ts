@@ -6,6 +6,7 @@ import './reticle.css';
 import './horizon.css';
 import './sound.css';
 import './combat.css';
+import './flight.css';
 import { Game } from './game/Game';
 
 let game: Game | undefined;

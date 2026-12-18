@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { AlienRaiders } from './AlienRaiders.ts';
+import { ObjectSpawner } from './ObjectSpawner.ts';
 
 const quiet = { collided: false, shotHit: false, fired: false };
 
@@ -17,7 +18,7 @@ function setup(context: { after: (callback: () => void) => void }) {
   const player = new THREE.Vector3();
   const update = (dt: number, warping = false) => raiders.update(dt, 43, player, warping);
   const hold = () => {
-    update(10);
+    update(6);
     update(2);
     assert.equal(craft.position.z, -24);
     assert.equal(lane.visible, true);
@@ -25,9 +26,9 @@ function setup(context: { after: (callback: () => void) => void }) {
   return { scene, raiders, craft, lane, marker, root, bolts, player, update, hold };
 }
 
-test('ten-second approach holds ahead, warns for a second and fires slow fixed-lane bolts', context => {
+test('early approach warns, fires six fixed-lane shots at held-fire cadence, then rests before retargeting', context => {
   const { raiders, craft, lane, marker, bolts, player, update } = setup(context);
-  update(9.5);
+  update(5.5);
   assert.equal(raiders.approaching, false);
   update(0.5);
   assert.equal(raiders.approaching, true);
@@ -39,19 +40,26 @@ test('ten-second approach holds ahead, warns for a second and fires slow fixed-l
   player.x = 4;
   assert.equal(update(0.99).fired, false);
   assert.deepEqual(marker.position, locked);
-  assert.equal(craft.position.x, 0, 'saucer freezes while warning to preserve its lane');
+  assert.equal(craft.position.x, 0);
   assert.equal(update(0.01).fired, true);
   assert.equal(lane.visible, false);
-  const bolt = bolts.find(item => item.visible)!;
-  assert.ok(bolt);
-  const initial = bolt.position.clone();
-  update(0.5);
-  assert.ok(Math.abs(bolt.position.distanceTo(initial) - 9) < 1e-8);
-  assert.equal(bolt.position.x, 0);
-  assert.ok(craft.position.x > 0 && craft.position.x <= 0.325);
-  assert.equal(update(1).shotHit, false, 'moving away from the announced lane dodges the shot');
-  assert.equal(bolt.position.x, 0, 'projectiles never home');
-  assert.equal(update(1.1).fired, true, 'a second attack has its own warning and interval');
+  const first = bolts.find(item => item.visible)!;
+  const initial = first.position.clone();
+  assert.equal(update(0.5).fired, true);
+  assert.equal(bolts.filter(item => item.visible).length, 5);
+  assert.ok(Math.abs(first.position.distanceTo(initial) - 9) < 1e-8);
+  assert.equal(craft.position.x, 0, 'saucer freezes for the entire burst');
+  assert.equal(update(0.1).fired, true);
+  assert.equal(bolts.filter(item => item.visible).length, 6);
+  assert.ok(bolts.filter(item => item.visible).every(item => item.position.x === 0));
+  assert.equal(update(1.59).fired, false, 'recovery contains no new shots');
+  assert.equal(update(0.01).fired, false);
+  assert.equal(lane.visible, true);
+  assert.equal(marker.position.x, 4, 'next burst announces a new target');
+  assert.equal(update(0.99).fired, false);
+  const next = update(0.01);
+  assert.equal(next.fired, true);
+  assert.equal(next.shotHit, false, 'moving away from the announced lane dodges the burst');
 });
 
 test('long step sweeps bolts through a stationary player before lifetime recycling', context => {
@@ -77,7 +85,7 @@ test('a shot emitted within a long update moves only for the remaining time', co
 test('relative bullet sweep catches a player crossing between disjoint endpoints', context => {
   const { hold, update, player, bolts } = setup(context);
   hold();
-  update(1);
+  update(1.6);
   player.set(-4, 0, 0);
   update(0.1);
   const bolt = bolts.find(item => item.visible)!;
@@ -109,7 +117,7 @@ test('hull sweep catches a moving player and deactivates exactly once', context 
 test('moving hull sweeps the player even when both endpoint poses are clear', context => {
   const { update, player, craft } = setup(context);
   player.z = -60;
-  update(10);
+  update(6);
   assert.equal(craft.position.z, -110);
   assert.equal(update(2).collided, true);
   assert.equal(craft.visible, false);
@@ -181,7 +189,7 @@ test('encounters eventually depart; remaining bolts keep approaching true and po
   for (let frame = 0; frame < 15 * 60; frame++) {
     if (frame === 12 * 60) player.y = 100;
     update(1 / 60);
-    assert.ok(bolts.filter(bolt => bolt.visible).length <= 8);
+    assert.ok(bolts.filter(bolt => bolt.visible).length <= 24);
   }
   assert.equal(craft.visible, false);
   assert.equal(raiders.approaching, true, 'last bolt outlives departure');
@@ -212,13 +220,63 @@ test('invalid deltas are inert, reset replays the initial wait, and huge finite 
   raiders.reset();
   assert.equal(raiders.approaching, false);
   assert.ok(bolts.every(bolt => !bolt.visible));
-  update(9.9);
+  update(5.9);
   assert.equal(craft.visible, false);
   update(0.1);
   assert.equal(craft.visible, true);
   raiders.update(Number.MAX_VALUE, Infinity, player, false);
   assert.ok(craft.position.toArray().every(Number.isFinite));
   assert.ok(bolts.every(bolt => bolt.position.toArray().every(Number.isFinite)));
+});
+
+test('burst timing is frame-independent and zero-time updates do not fire extra shots', context => {
+  const coarse = setup(context);
+  const fine = setup(context);
+  coarse.hold();
+  fine.hold();
+  coarse.player.x = fine.player.x = 4;
+  coarse.update(1.6);
+  for (let i = 0; i < 160; i++) fine.update(0.01);
+  const coarseBolts = coarse.bolts.filter(bolt => bolt.visible);
+  const fineBolts = fine.bolts.filter(bolt => bolt.visible);
+  assert.equal(coarseBolts.length, 6);
+  assert.equal(fineBolts.length, 6);
+  for (let i = 0; i < 6; i++) assert.ok(coarseBolts[i]!.position.distanceTo(fineBolts[i]!.position) < 1e-8);
+  const positions = fineBolts.map(bolt => bolt.position.clone());
+  for (let i = 0; i < 10; i++) assert.deepEqual(fine.update(0), quiet);
+  assert.deepEqual(fineBolts.map(bolt => bolt.position), positions);
+  fine.raiders.reset();
+  fine.hold();
+  fine.update(1);
+  assert.equal(fine.bolts.filter(bolt => bolt.visible).length, 1, 'retry starts a fresh burst, not leftover shots');
+});
+
+test('held player fire stops a bursting raider, clearing its entire volley exactly once', context => {
+  const { scene, raiders, hold, update, player, craft, bolts } = setup(context);
+  const spawner = new ObjectSpawner(scene);
+  context.after(() => spawner.dispose());
+  hold();
+  update(1.24);
+  assert.equal(bolts.filter(bolt => bolt.visible).length, 3);
+  let hits = 0;
+  let defeated = 0;
+  const target = new THREE.Vector3();
+  for (let i = 0; i < 100; i++) {
+    spawner.spawn(player);
+    spawner.update(0.02, 0, bounds => {
+      if (!raiders.targetIn(bounds, target)) return false;
+      hits++;
+      if (raiders.hit()) defeated++;
+      return true;
+    });
+    update(0.02);
+  }
+  assert.equal(hits, 3);
+  assert.equal(defeated, 1);
+  assert.equal(raiders.hullRemaining, 0);
+  assert.equal(craft.visible, false);
+  assert.equal(raiders.approaching, false);
+  assert.ok(bolts.every(bolt => !bolt.visible));
 });
 
 test('dispose detaches only owned objects, releases shared resources once and is terminal', context => {

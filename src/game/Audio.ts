@@ -110,8 +110,12 @@ export class Audio {
   }
 
   /** Material-specific destruction, without stopping the ship's engine. */
-  shatter(kind: 'asteroid' | 'ice' | 'comet'): void {
-    if (kind === 'asteroid') {
+  shatter(kind: 'asteroid' | 'ice' | 'comet' | 'metal'): void {
+    if (kind === 'metal') {
+      this.tone(180, 60, 0.24, 'triangle', 0.2);
+      this.debris(0.25, 4200, 850, 0.25);
+      this.tone(1600, 1100, 0.19, 'sine', 0.1);
+    } else if (kind === 'asteroid') {
       this.tone(85, 30, 0.28, 'sine', 0.3);
       this.debris(0.3, 1100, 180, 0.35);
       this.tone(460, 310, 0.09, 'triangle', 0.06);

@@ -7,10 +7,15 @@ interface Bolt {
 }
 
 type Phase = 'idle' | 'approach' | 'hold' | 'depart';
+type AttackPhase = 'warning' | 'burst' | 'recover';
 type AttackResult = { collided: boolean; shotHit: boolean; fired: boolean };
 
+const FIRST_ENCOUNTER_SECONDS = 6;
 const COOLDOWN = 16;
 const WARNING_SECONDS = 1;
+const BURST_SHOTS = 6;
+const SHOT_INTERVAL = 0.12;
+const RECOVERY_SECONDS = 1.6;
 const BOLT_SPEED = 18;
 const EPSILON = 1e-9;
 
@@ -27,7 +32,7 @@ function sweptHit(start: THREE.Vector3, end: THREE.Vector3, rx: number, ry: numb
   return (x + dx * t) ** 2 + (y + dy * t) ** 2 + (z + dz * t) ** 2 <= 1;
 }
 
-/** One reusable saucer, eight bolts. +Z faces the player; counterfire travels along -Z. */
+/** One reusable saucer and a bounded bolt pool. +Z faces the player; counterfire travels along -Z. */
 export class AlienRaiders {
   private readonly root = new THREE.Group();
   private readonly craft = new THREE.Group();
@@ -57,7 +62,10 @@ export class AlienRaiders {
   private readonly ray = new THREE.Ray(new THREE.Vector3(), new THREE.Vector3(0, 0, -1));
   private readonly intersection = new THREE.Vector3();
   private phase: Phase = 'idle';
-  private countdown = 10;
+  private attackPhase: AttackPhase = 'recover';
+  private shotsRemaining = 0;
+  private muzzleFlash = 0;
+  private countdown = FIRST_ENCOUNTER_SECONDS;
   private timer = 0;
   private holdRemaining = 0;
   private health = 0;
@@ -85,6 +93,8 @@ export class AlienRaiders {
       light.position.set(Math.cos(angle) * 1.4, 0.08, Math.sin(angle) * 1.4);
       light.scale.set(0.12, 0.08, 0.12);
       this.craft.add(light);
+    }
+    for (let i = 0; i < 24; i++) {
       const mesh = new THREE.Mesh(this.sphere, this.glow);
       mesh.name = 'raider-bolt';
       mesh.scale.set(0.18, 0.18, 0.48);
@@ -103,7 +113,18 @@ export class AlienRaiders {
     return !this.disposed && (this.health > 0 || this.bolts.some(bolt => bolt.life > 0));
   }
 
-  update(dt: number, speed: number, player: THREE.Vector3, warping: boolean): AttackResult {
+  get hullRemaining(): number { return this.health; }
+
+  get attackStatus(): string {
+    if (this.health === 0) return this.approaching ? 'หลบกระสุนที่ยังเหลือ' : '';
+    if (this.phase === 'approach') return 'เอเลี่ยนจู่โจมกำลังเข้ามา';
+    if (this.phase === 'depart') return 'เอเลี่ยนกำลังถอย';
+    if (this.attackPhase === 'warning') return 'กำลังล็อกแนวยิง · หลบออกจากเส้นเตือน';
+    if (this.attackPhase === 'burst') return 'ยิงรัว 6 นัด · หลบด้านข้าง';
+    return 'พักยิง · เล็งแล้วยิงสวนได้!';
+  }
+
+  update(dt: number, speed: number, player: THREE.Vector3, warping: boolean, allowSpawn = true): AttackResult {
     const result = { collided: false, shotHit: false, fired: false };
     // Main calls the warp slice even when it is zero: that must be a no-op.
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) return result;
@@ -112,6 +133,11 @@ export class AlienRaiders {
       return result;
     }
     if (!finitePosition(player)) return result;
+    if (!allowSpawn && !this.approaching) {
+      this.previousPlayer.copy(player);
+      this.previousValid = true;
+      return result;
+    }
     const approachSpeed = THREE.MathUtils.clamp(Number.isFinite(speed) ? speed : 0, 24, 80);
     this.frameStart.copy(this.previousValid ? this.previousPlayer : player);
     let remaining = dt;
@@ -123,7 +149,7 @@ export class AlienRaiders {
       const wasIdle = this.phase === 'idle';
       if (this.phase === 'approach') this.timer = Math.max(0, (-24 - this.craft.position.z) / approachSpeed);
       let step = remaining;
-      if (this.phase === 'idle' && !spawned) step = Math.min(step, this.countdown);
+      if (this.phase === 'idle' && !spawned && allowSpawn) step = Math.min(step, this.countdown);
       else if (this.phase !== 'idle') {
         step = Math.min(step, this.timer);
         if (this.phase === 'hold') step = Math.min(step, this.holdRemaining);
@@ -134,14 +160,16 @@ export class AlienRaiders {
       elapsed += step;
       remaining = Math.max(0, remaining - step);
       if (this.phase === 'idle') {
-        if (wasIdle) this.countdown = Math.max(0, this.countdown - step);
-        if (this.countdown <= EPSILON && !spawned) {
+        if (wasIdle && allowSpawn) this.countdown = Math.max(0, this.countdown - step);
+        if (allowSpawn && this.countdown <= EPSILON && !spawned) {
           this.spawn(this.playerEnd);
           spawned = true;
         }
       } else if (this.phase === 'hold' && this.holdRemaining <= EPSILON) {
         this.phase = 'depart';
         this.timer = 2.5;
+        this.shotsRemaining = 0;
+        this.attackPhase = 'recover';
         this.hideWarning();
       } else if (this.timer <= EPSILON) {
         if (this.phase === 'approach') {
@@ -151,10 +179,20 @@ export class AlienRaiders {
           this.warn(this.playerEnd);
         } else if (this.phase === 'depart') {
           this.deactivate(false);
-        } else if (this.lane.visible) {
+        } else if (this.attackPhase === 'warning' || this.attackPhase === 'burst') {
+          if (this.attackPhase === 'warning') {
+            this.hideWarning();
+            this.attackPhase = 'burst';
+            this.shotsRemaining = BURST_SHOTS;
+          }
           result.fired = this.fire() || result.fired;
-          this.hideWarning();
-          this.timer = 1.6;
+          this.shotsRemaining--;
+          if (this.shotsRemaining > 0) {
+            this.timer = SHOT_INTERVAL;
+          } else {
+            this.attackPhase = 'recover';
+            this.timer = RECOVERY_SECONDS;
+          }
         } else {
           this.warn(this.playerEnd);
         }
@@ -176,7 +214,7 @@ export class AlienRaiders {
   private advance(dt: number, speed: number, result: AttackResult): void {
     if (this.health > 0) {
       this.oldCraft.copy(this.craft.position);
-      if (!this.lane.visible) {
+      if (this.phase !== 'hold' || this.attackPhase === 'recover') {
         const movement = 0.65 * dt;
         this.craft.position.x += THREE.MathUtils.clamp(this.playerEnd.x - this.craft.position.x, -movement, movement);
         this.craft.position.y += THREE.MathUtils.clamp(this.playerEnd.y - this.craft.position.y, -movement, movement);
@@ -191,10 +229,13 @@ export class AlienRaiders {
         result.collided = true;
         this.deactivate(true);
       }
+      this.muzzleFlash = Math.max(0, this.muzzleFlash - dt);
       if (this.lane.visible) {
         const charge = 1 - this.timer / WARNING_SECONDS;
         this.muzzle.scale.setScalar(0.16 + charge * 0.22);
         this.warningMaterial.opacity = 0.3 + charge * 0.4;
+      } else {
+        this.muzzle.scale.setScalar(0.16 + this.muzzleFlash * 3);
       }
     }
     for (const bolt of this.bolts) {
@@ -215,6 +256,7 @@ export class AlienRaiders {
   }
 
   private warn(player: THREE.Vector3): void {
+    this.attackPhase = 'warning';
     this.timer = WARNING_SECONDS;
     this.lockedTarget.copy(player);
     this.direction.copy(this.lockedTarget).sub(this.craft.position).sub(this.muzzle.position);
@@ -233,12 +275,14 @@ export class AlienRaiders {
     const bolt = this.bolts.find(candidate => candidate.life <= 0);
     if (!bolt || this.health <= 0) return false;
     bolt.mesh.position.copy(this.craft.position).add(this.muzzle.position);
-    // Lock once during the warning; neither the lane nor emitted bolts chase the player.
+    // The entire burst uses the announced lane; moving sideways dodges it without homing shots.
     bolt.velocity.copy(this.lockedTarget).sub(bolt.mesh.position).normalize().multiplyScalar(BOLT_SPEED);
     this.direction.copy(bolt.velocity).normalize();
     bolt.mesh.quaternion.setFromUnitVectors(this.forward, this.direction);
     bolt.life = 4;
     bolt.mesh.visible = true;
+    this.muzzleFlash = 0.08;
+    this.muzzle.scale.setScalar(0.4);
     return true;
   }
 
@@ -286,6 +330,9 @@ export class AlienRaiders {
     this.craft.visible = false;
     this.phase = 'idle';
     this.countdown = COOLDOWN;
+    this.shotsRemaining = 0;
+    this.muzzleFlash = 0;
+    this.attackPhase = 'recover';
     this.hideWarning();
     if (clearBolts) {
       for (const bolt of this.bolts) {
@@ -304,7 +351,7 @@ export class AlienRaiders {
   reset(): void {
     if (this.disposed) return;
     this.escape();
-    this.countdown = 10;
+    this.countdown = FIRST_ENCOUNTER_SECONDS;
   }
 
   dispose(): void {

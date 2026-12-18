@@ -201,6 +201,7 @@ test('material shatters are distinct, preserve thrust, and every effect has boun
     () => audio.shatter('asteroid'),
     () => audio.shatter('ice'),
     () => audio.shatter('comet'),
+    () => audio.shatter('metal'),
     () => audio.pickup(2),
     () => audio.warp(),
     () => audio.impact(),

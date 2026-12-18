@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type DebrisKind = 'asteroid' | 'ice' | 'comet';
+export type DebrisKind = 'asteroid' | 'ice' | 'comet' | 'metal';
 export interface DebrisImpact { kind: DebrisKind; scale: number }
 
 export class DebrisEffects {
@@ -51,8 +51,9 @@ export class DebrisEffects {
   burst(position: THREE.Vector3, impact: DebrisImpact): void {
     if (this.disposed) return;
     const icy = impact.kind === 'ice';
+    const metal = impact.kind === 'metal';
     const size = Number.isFinite(impact.scale) ? THREE.MathUtils.clamp(impact.scale, 0.3, 3) : 1;
-    const color = icy ? 0xb5e8f5 : impact.kind === 'comet' ? 0x8babb6 : 0x9b8772;
+    const color = metal ? 0xa9bed1 : icy ? 0xb5e8f5 : impact.kind === 'comet' ? 0x8babb6 : 0x9b8772;
     for (let i = 0; i < (this.reducedMotion ? 10 : 22); i++) {
       const fragment = this.fragments[this.cursor++ % this.fragments.length]!;
       fragment.duration = fragment.life = 0.85 + this.random() * 0.9;
@@ -61,8 +62,8 @@ export class DebrisEffects {
       fragment.mesh.rotation.set(this.random() * 6, this.random() * 6, this.random() * 6);
       fragment.mesh.scale.set(fragment.size, fragment.size * (icy ? 0.3 : 0.7), fragment.size * 1.4);
       fragment.mesh.material.color.setHex(color).multiplyScalar(0.65 + this.random() * 0.5);
-      fragment.mesh.material.roughness = icy ? 0.2 : 0.95;
-      fragment.mesh.material.metalness = 0;
+      fragment.mesh.material.roughness = metal ? 0.35 : icy ? 0.2 : 0.95;
+      fragment.mesh.material.metalness = metal ? 0.8 : 0;
       fragment.mesh.material.opacity = 1;
       fragment.mesh.visible = true;
       fragment.velocity.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).normalize().multiplyScalar((2 + this.random() * 7) * (this.reducedMotion ? 0.5 : 1));

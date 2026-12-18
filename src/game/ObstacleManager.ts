@@ -1,8 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { fieldRow, type FieldPattern, type HazardKind } from './FieldPatterns.ts';
 import type { DebrisImpact } from './DebrisEffects';
+import type { SpawnMode } from './EncounterDirector';
 
-type ObstacleKind = 'asteroid' | 'ice' | 'comet' | 'core';
-type NaturalKind = Exclude<ObstacleKind, 'core'>;
+type ObstacleKind = HazardKind | 'core';
+type NaturalKind = 'asteroid' | 'ice' | 'comet';
 
 /** Deterministic, seam-safe deformation; variants never consume gameplay randomness. */
 function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeometry {
@@ -59,6 +62,44 @@ function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeomet
   return geometry;
 }
 
+function wreckageGeometry(kind: 'satellite' | 'wreckage', variant: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (geometry: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0) => {
+    geometry.translate(x, y, z);
+    const rgb = new THREE.Color(color);
+    const colors = new Float32Array(geometry.getAttribute('position').count * 3);
+    for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i);
+    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    parts.push(geometry);
+  };
+  if (kind === 'satellite') {
+    add(new THREE.BoxGeometry(0.55, 0.65, 0.55), 0xc5ac72);
+    for (const side of [-1, 1]) {
+      add(new THREE.BoxGeometry(0.72, 0.08, 0.65), 0x3c7fae, side * 0.65, side * variant * 0.12);
+      for (const stripe of [-0.2, 0, 0.2]) add(new THREE.BoxGeometry(0.02, 0.09, 0.65), 0xb6d9e5, side * 0.65 + stripe, side * variant * 0.12);
+    }
+    add(new THREE.CylinderGeometry(0.04, 0.04, 0.5, 5), 0xe4ddd0, 0, 0.55);
+  } else {
+    const shell = new THREE.CylinderGeometry(0.38, 0.55, 1.25, 7, 1, true);
+    shell.rotateX(Math.PI / 2);
+    add(shell, variant === 0 ? 0xa2a8b1 : 0xa7876c);
+    const wing = new THREE.BoxGeometry(1.55, 0.12, 0.55);
+    wing.rotateZ(0.22 + variant * 0.2);
+    add(wing, 0x6f8193, 0.12, -0.12, 0.2);
+    add(new THREE.BoxGeometry(0.15, 0.75, 0.4), 0xdcae58, -0.12, 0.25, 0.4);
+    add(new THREE.CylinderGeometry(0.23, 0.3, 0.2, 7).rotateX(Math.PI / 2), 0x373f4b, 0, 0, 0.7);
+  }
+  const geometry = mergeGeometries(parts)!;
+  for (const part of parts) part.dispose();
+  const positions = geometry.getAttribute('position');
+  let radius = 0;
+  for (let i = 0; i < positions.count; i++) radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getY(i), positions.getZ(i)));
+  geometry.scale(1 / radius, 1 / radius, 1 / radius);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 function cometTailGeometry(): THREE.BufferGeometry {
   const geometry = new THREE.CylinderGeometry(1.8, 0.34, 8, 16, 16, true);
   const positions = geometry.getAttribute('position');
@@ -90,6 +131,9 @@ interface PooledObstacle {
   spinZ: number;
   scale: number;
   phase: number;
+  closestPass: number;
+  passCounted: boolean;
+  passProtected: boolean;
 }
 
 const PLAYER_RADIUS = 0.4;
@@ -126,25 +170,53 @@ export class ObstacleManager {
   private elapsed = 0;
   private spawnCountdown = 0.2;
   private disposed = false;
+  private spawnMode: SpawnMode = 'normal';
+  private corridorX = 0;
+  private pattern: FieldPattern = 'scatter';
+  private patternSeed = 0;
+  private rowIndex = 0;
+  private fieldInterval = 1.6;
+  private recoveryX = 0;
+  private recoveryY = 0;
+
+  get hazardsRemain(): boolean { return this.pool.some(item => item.active && item.kind !== 'core'); }
+
+  setEncounter(mode: SpawnMode, corridorX: number, pattern: FieldPattern = 'scatter', seed = 0): void {
+    if (this.spawnMode !== mode) {
+      this.spawnCountdown = 0.2;
+      if (mode === 'field') {
+        this.rowIndex = 0;
+        this.fieldInterval = 1.6;
+      }
+    }
+    this.spawnMode = mode;
+    this.corridorX = corridorX;
+    this.pattern = pattern;
+    this.patternSeed = seed;
+  }
 
   constructor(scene: THREE.Scene) {
     this.root.name = 'pooled-obstacles';
     scene.add(this.root);
 
-    const shapes: Record<NaturalKind, THREE.BufferGeometry[]> = {
+    const shapes: Record<HazardKind, THREE.BufferGeometry[]> = {
       asteroid: Array.from({ length: 4 }, (_, i) => naturalGeometry('asteroid', i)),
       ice: Array.from({ length: 4 }, (_, i) => naturalGeometry('ice', i)),
       comet: Array.from({ length: 3 }, (_, i) => naturalGeometry('comet', i)),
+      satellite: Array.from({ length: 2 }, (_, i) => wreckageGeometry('satellite', i)),
+      wreckage: Array.from({ length: 2 }, (_, i) => wreckageGeometry('wreckage', i)),
     };
     const tailGeometry = cometTailGeometry();
     const coreGeometry = new THREE.TorusGeometry(0.72, 0.13, 8, 20);
     const innerCoreGeometry = new THREE.OctahedronGeometry(0.23);
-    this.geometries.push(...shapes.asteroid, ...shapes.ice, ...shapes.comet, tailGeometry, coreGeometry, innerCoreGeometry);
+    this.geometries.push(...Object.values(shapes).flat(), tailGeometry, coreGeometry, innerCoreGeometry);
 
-    const surfaces: Record<NaturalKind, THREE.Material> = {
+    const surfaces: Record<HazardKind, THREE.Material> = {
       asteroid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, flatShading: true }),
       ice: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.22, metalness: 0, clearcoat: 0.65, clearcoatRoughness: 0.15, ior: 1.31, flatShading: true }),
       comet: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0, flatShading: true }),
+      satellite: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.65, flatShading: true }),
+      wreckage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.75, flatShading: true, side: THREE.DoubleSide }),
     };
     const tailMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
     const coreMaterial = new THREE.MeshBasicMaterial({ color: 0x82ffd7, toneMapped: false });
@@ -152,7 +224,7 @@ export class ObstacleManager {
     this.materials.push(...Object.values(surfaces), tailMaterial, coreMaterial, innerCoreMaterial);
 
     const counts: ReadonlyArray<readonly [ObstacleKind, number]> = [
-      ['asteroid', 18], ['ice', 10], ['comet', 10], ['core', 14],
+      ['asteroid', 18], ['ice', 16], ['comet', 14], ['satellite', 10], ['wreckage', 10], ['core', 14],
     ];
     for (const [kind, count] of counts) {
       for (let i = 0; i < count; i++) {
@@ -172,14 +244,14 @@ export class ObstacleManager {
           object.add(tail);
         }
         this.root.add(object);
-        this.pool.push({ kind, object, solid, active: false, radius: 1, spinX: 0, spinY: 0, spinZ: 0, scale: 1, phase: 0 });
+        this.pool.push({ kind, object, solid, active: false, radius: 1, spinX: 0, spinY: 0, spinZ: 0, scale: 1, phase: 0, closestPass: Infinity, passCounted: false, passProtected: false });
       }
     }
     this.reset();
   }
 
-  update(dt: number, speed: number, playerPosition: THREE.Vector3 | null, phased = false): { crashed: boolean; pickups: THREE.Vector3[] } {
-    const result = { crashed: false, pickups: [] as THREE.Vector3[] };
+  update(dt: number, speed: number, playerPosition: THREE.Vector3 | null, phased = false, allowNearMiss = true): { crashed: boolean; pickups: THREE.Vector3[]; nearMisses: number } {
+    const result = { crashed: false, pickups: [] as THREE.Vector3[], nearMisses: 0 };
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) return result;
     const playing = playerPosition !== null;
     if (playing && !this.wasPlaying) this.reset();
@@ -225,6 +297,15 @@ export class ObstacleManager {
             result.crashed = true;
           }
         }
+        if (item.kind !== 'core' && !item.passCounted) {
+          const nearRadius = hitRadius + 0.65;
+          item.closestPass = Math.min(item.closestPass, distanceSquared);
+          if (distanceSquared <= nearRadius * nearRadius && (phased || !allowNearMiss)) item.passProtected = true;
+          if (position.z - playerPosition.z > nearRadius) {
+            item.passCounted = true;
+            if (!phased && allowNearMiss && !item.passProtected && item.closestPass > hitRadius * hitRadius && item.closestPass <= nearRadius * nearRadius) result.nearMisses++;
+          }
+        }
       }
       if (position.z > 20) this.recycle(item);
     }
@@ -232,21 +313,31 @@ export class ObstacleManager {
     const spawningTime = playing
       ? Math.max(0, this.elapsed - SAFE_SECONDS) - Math.max(0, previousElapsed - SAFE_SECONDS)
       : dt;
-    this.spawnCountdown -= spawningTime;
+    const spawnEnabled = !playing || (this.spawnMode !== 'warning' && this.spawnMode !== 'clearing');
+    if (spawnEnabled) this.spawnCountdown -= spawningTime;
     const difficulty = playing ? Math.min(1, Math.max(0, this.elapsed - SAFE_SECONDS) / 120) : 0;
-    const interval = playing ? 1.25 - difficulty * 0.78 : 1.1;
+    const interval = playing && this.spawnMode === 'recovery' ? 1.8 : playing ? 1.25 - difficulty * 0.78 : 1.1;
     let spawned = 0;
-    while (this.spawnCountdown <= 0 && spawned < 4) {
-      const roll = Math.random();
-      const cometChance = playing ? 0.08 + difficulty * 0.22 : 0.12;
-      const kind: ObstacleKind = roll < cometChance ? 'comet' : roll < 0.68 ? 'asteroid' : 'ice';
-      this.spawn(kind);
-      if (Math.random() < 0.6) this.spawn('core');
-      this.spawnCountdown += interval;
+    const spawnLimit = playing && this.spawnMode === 'field' ? 1 : 4;
+    while (spawnEnabled && this.spawnCountdown <= 0 && spawned < spawnLimit) {
+      if (playing && this.spawnMode === 'field') {
+        this.spawnFieldRow();
+      } else if (playing && this.spawnMode === 'recovery') {
+        const core = this.spawn('core');
+        if (core) core.object.position.set(this.recoveryX, this.recoveryY, -65);
+      } else {
+        const roll = Math.random();
+        const cometChance = playing ? 0.08 + difficulty * 0.22 : 0.12;
+        const kind: ObstacleKind = roll < cometChance ? 'comet' : roll < 0.68 ? 'asteroid'
+          : roll < 0.78 ? 'satellite' : roll < 0.87 ? 'wreckage' : 'ice';
+        this.spawn(kind);
+        if (Math.random() < 0.6) this.spawn('core');
+      }
+      this.spawnCountdown += playing && this.spawnMode === 'field' ? this.fieldInterval : interval;
       spawned++;
     }
     // Do not dump a backlog of hazards into the same slice of space after a suspended tab.
-    if (this.spawnCountdown < 0) this.spawnCountdown = interval;
+    if (this.spawnCountdown < 0) this.spawnCountdown = playing && this.spawnMode === 'field' ? this.fieldInterval : interval;
     if (playerPosition) this.previousPlayer.copy(playerPosition);
     this.previousPlayerValid = playing;
     return result;
@@ -297,15 +388,38 @@ export class ObstacleManager {
     if (!nearest) return false;
     hitPosition.copy(nearest.object.position);
     if (impact && nearest.kind !== 'core') {
-      impact.kind = nearest.kind;
+      impact.kind = nearest.kind === 'satellite' || nearest.kind === 'wreckage' ? 'metal' : nearest.kind;
       impact.scale = nearest.scale;
     }
     this.recycle(nearest);
     return true;
   }
 
+  private spawnFieldRow(): void {
+    const row = fieldRow(this.pattern, this.rowIndex++, this.corridorX, this.patternSeed);
+    this.fieldInterval = row.interval;
+    for (const hazard of row.hazards) {
+      const item = this.spawn(hazard.kind);
+      if (!item) continue;
+      item.object.position.set(hazard.x, hazard.y, -110 + hazard.depth);
+      item.scale = hazard.scale;
+      item.radius = hazard.scale * (hazard.kind === 'ice' || hazard.kind === 'comet' ? 0.6 : 0.84);
+      item.object.scale.setScalar(hazard.scale);
+    }
+    this.recoveryX = row.core.x;
+    this.recoveryY = row.core.y;
+    const core = this.spawn('core');
+    if (core) core.object.position.set(row.core.x, row.core.y, -110);
+  }
+
   reset(): void {
     for (const item of this.pool) this.recycle(item);
+    this.spawnMode = 'normal';
+    this.corridorX = 0;
+    this.pattern = 'scatter';
+    this.patternSeed = 0;
+    this.rowIndex = this.recoveryX = this.recoveryY = 0;
+    this.fieldInterval = 1.6;
     this.elapsed = 0;
     this.spawnCountdown = 0.2;
     this.previousPlayerValid = false;
@@ -335,6 +449,8 @@ export class ObstacleManager {
     }
     if (!item) return undefined;
     item.active = true;
+    item.closestPass = Infinity;
+    item.passCounted = item.passProtected = false;
     item.object.visible = true;
     item.object.rotation.set(0, 0, 0);
     item.object.scale.setScalar(1);
@@ -350,7 +466,7 @@ export class ObstacleManager {
     } else {
       item.scale = kind === 'asteroid' ? random(0.65, 1.35) : random(0.8, 1.65);
       item.object.scale.setScalar(item.scale);
-      item.radius = item.scale * (kind === 'asteroid' ? 0.84 : 0.6);
+      item.radius = item.scale * (kind === 'ice' || kind === 'comet' ? 0.6 : 0.84);
       item.solid.rotation.set(random(0, Math.PI), random(0, Math.PI), random(0, Math.PI));
       item.spinX = random(-0.7, 0.7);
       item.spinY = random(-0.8, 0.8);

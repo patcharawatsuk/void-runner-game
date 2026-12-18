@@ -14,11 +14,12 @@ export class HorizonTransit {
     return this.phase === 'STORM' ? this.timer / STORM_SECONDS : this.phase === 'EXIT' ? this.timer / 2 : 0;
   }
 
-  update(dt: number, speed: number, player: THREE.Vector3, region: number, regionCount: number): { entered: boolean; destination: number | null } {
+  update(dt: number, speed: number, player: THREE.Vector3, region: number, regionCount: number, allowStart = true): { entered: boolean; destination: number | null } {
     const result = { entered: false, destination: null as number | null };
     this.pull.set(0, 0);
     if (!Number.isFinite(dt) || dt <= 0) return result;
     if (this.phase === 'DORMANT') {
+      if (!allowStart) return result;
       this.countdown -= dt;
       if (this.countdown <= 0) {
         this.phase = 'APPROACH';

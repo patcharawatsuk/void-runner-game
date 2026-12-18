@@ -10,7 +10,9 @@ import { Audio } from './Audio';
 import { Particles } from './Particles';
 import { DebrisEffects, type DebrisImpact } from './DebrisEffects';
 import { NebulaDust } from './NebulaDust';
-import { multiplierFor, readBest, speedAtTime } from './rules';
+import { FLIGHT_SCORE_KEY, multiplierFor, readBest, speedAtTime } from './rules';
+import { SkillCombo, COMBO_SECONDS } from './SkillCombo';
+import { EncounterDirector } from './EncounterDirector';
 import { CosmicScenery } from './CosmicScenery';
 import { formatLightYears, formatWarpSpeed, journeyAt, LY_IN_AU, JOURNEY_ZONES, JOURNEY_ROUTE_NOTE } from './journey';
 import { Exploration, WARP_FACTOR } from './Exploration';
@@ -55,6 +57,15 @@ export class Game {
   private readonly reticle = element('aim-reticle');
   private readonly visitors: AlienRaiders;
   private readonly hull = new HullIntegrity();
+  private readonly combo = new SkillCombo();
+  private readonly director = new EncounterDirector();
+  private activeSeconds = 0;
+  private cleared = 0;
+  private nearMisses = 0;
+  private lastDamage = 'สิ่งกีดขวาง';
+  private hitFeedback = 0;
+  private importantToast = 0;
+  private firePointer: number | null = null;
   private readonly alienPosition = new THREE.Vector3();
   private damageFlash = 0;
   private readonly horizon = new HorizonTransit();
@@ -81,6 +92,11 @@ export class Game {
     abilityStatus: element('ability-status'),
     hull: element<HTMLMeterElement>('hull-meter'), hullValue: element('hull-value'),
     hullStatus: element('hull-status'), hullPanel: element('hull-panel'),
+    fireButton: element<HTMLButtonElement>('spawn-button'),
+    combo: element('combo-count'), comboPanel: element('combo-panel'),
+    comboTime: element<HTMLProgressElement>('combo-time'),
+    fieldNotice: element('field-status'),
+    alienStatus: element('alien-status'), alienHull: element('alien-hull'),
   };
   private best = 0;
   private score = 0;
@@ -127,7 +143,7 @@ export class Game {
     this.spawner = new ObjectSpawner(this.scene);
     this.visitors = new AlienRaiders(this.scene);
     this.horizonEffects = new HorizonEffects(this.scene, this.reducedMotion);
-    try { this.best = readBest(window.localStorage); } catch { this.best = 0; }
+    try { this.best = readBest(window.localStorage, FLIGHT_SCORE_KEY); } catch { this.best = 0; }
     element('menu-best').textContent = this.formatScore(this.best);
     this.ui.best.textContent = this.formatScore(this.best);
     this.bindEvents();
@@ -144,10 +160,13 @@ export class Game {
     const obstacle = this.obstacles.targetIn(bounds, this.clearancePosition);
     const alien = this.visitors.targetIn(bounds, this.alienPosition);
     if (alien && (!obstacle || this.alienPosition.z > this.clearancePosition.z)) {
+      this.hitFeedback = 0.18;
       if (this.visitors.hit()) {
         this.particles.burst(this.alienPosition, true);
         this.audio.shatter('comet');
+        this.cleared++;
         this.score += 300;
+        this.recordSkill();
         this.ui.abilityStatus.textContent = 'ALIEN DISABLED +300';
       } else {
         this.audio.impact();
@@ -158,14 +177,50 @@ export class Game {
     if (!obstacle || !this.obstacles.clearOverlapping(bounds, this.clearancePosition, this.debrisImpact)) return false;
     this.debris.burst(this.clearancePosition, this.debrisImpact);
     this.audio.shatter(this.debrisImpact.kind);
+    this.hitFeedback = 0.18;
+    this.cleared++;
     this.score += 100;
+    this.recordSkill();
     this.ui.abilityStatus.textContent = 'DEBRIS CLEARED +100';
     return true;
   };
 
+  private recordSkill(): void {
+    const bonus = this.combo.record();
+    this.score += bonus;
+    if (this.combo.count % 3 === 0) {
+      this.showFeedback(`COMBO ${this.combo.count} · SKILL BONUS +${bonus}`);
+      this.audio.pickup(Math.min(8, Math.floor(this.combo.count / 3) + 1));
+    }
+  }
+
+  private showFeedback(message: string): void {
+    this.ui.toast.textContent = message;
+    this.toastTime = this.importantToast = 1.4;
+  }
+
+  private releaseFire(): void {
+    const pointer = this.firePointer;
+    this.firePointer = null;
+    this.keys.delete('Space');
+    this.ui.fireButton.classList.remove('held');
+    if (pointer !== null && this.ui.fireButton.hasPointerCapture(pointer)) this.ui.fireButton.releasePointerCapture(pointer);
+  }
+
+  private resetRun(): void {
+    this.releaseFire();
+    this.combo.reset();
+    this.director.reset();
+    this.activeSeconds = this.cleared = this.nearMisses = this.hitFeedback = this.importantToast = 0;
+    this.lastDamage = 'สิ่งกีดขวาง';
+    this.ui.fieldNotice.hidden = true;
+    this.reticle.classList.remove('hit');
+  }
+
   private warp(): void {
     if (this.state !== 'PLAYING') return;
     if (this.exploration.startWarp()) {
+      this.director.forfeitClean();
       this.audio.warp();
       this.visitors.escape();
       element('visitor-warning').hidden = true;
@@ -188,7 +243,7 @@ export class Game {
     this.setCosmicVisibility(true);
     element('horizon-status').hidden = true;
     element('visitor-warning').hidden = true;
-    this.ui.abilityStatus.textContent = 'คลิกขวาเพื่อวาร์ป · ต้องใช้ 50 Energy (2 คอร์)';
+    this.ui.abilityStatus.textContent = 'คลิกขวา / WARP · ต้องใช้ 50 Energy (2 คอร์)';
   }
 
   private setCosmicVisibility(visible: boolean): void {
@@ -201,6 +256,7 @@ export class Game {
   private pause(): void {
     if (this.state !== 'PLAYING') return;
     this.state = 'PAUSED';
+    this.releaseFire();
     this.keys.clear();
     this.releasePointer();
     this.audio.suspend();
@@ -240,8 +296,9 @@ export class Game {
   private exitToMenu(): void {
     if (this.state !== 'PAUSED') return;
     this.best = Math.max(this.best, Math.floor(this.score));
-    try { localStorage.setItem('voidrunner.best', String(this.best)); } catch { /* Keep the in-memory record. */ }
+    try { localStorage.setItem(FLIGHT_SCORE_KEY, String(this.best)); } catch { /* Keep the in-memory record. */ }
     this.state = 'MENU';
+    this.resetRun();
     this.hull.reset();
     this.damageFlash = 0;
     this.resetExploration();
@@ -287,7 +344,35 @@ export class Game {
     element('continue').addEventListener('click', () => this.resume(), options);
     element('exit-flight').addEventListener('click', () => this.exitToMenu(), options);
     this.ui.warpButton.addEventListener('click', () => this.warp(), options);
-    element('spawn-button').addEventListener('click', () => this.spawnObject(), options);
+    this.ui.fireButton.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || this.state !== 'PLAYING' || this.firePointer !== null) return;
+      event.preventDefault();
+      this.firePointer = event.pointerId;
+      this.ui.fireButton.setPointerCapture(event.pointerId);
+      this.ui.fireButton.classList.add('held');
+      void this.audio.unlock();
+      this.spawnObject();
+    }, options);
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      this.ui.fireButton.addEventListener(name, event => {
+        if (this.firePointer === event.pointerId) this.releaseFire();
+      }, options);
+    }
+    this.ui.fireButton.addEventListener('click', event => {
+      if (event.detail === 0) this.spawnObject();
+    }, options);
+    this.ui.fireButton.addEventListener('keydown', event => {
+      if (event.code !== 'Space' && event.code !== 'Enter') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.state !== 'PLAYING') return;
+      if (!event.repeat) this.spawnObject();
+      this.keys.add('Space');
+    }, options);
+    this.ui.fireButton.addEventListener('keyup', event => {
+      if (event.code === 'Space' || event.code === 'Enter') this.releaseFire();
+    }, options);
+    this.ui.fireButton.addEventListener('blur', () => this.releaseFire(), options);
     element('app').addEventListener('contextmenu', event => {
       event.preventDefault();
       this.warp();
@@ -324,14 +409,16 @@ export class Game {
       if (event.code === 'Space' && this.state === 'PLAYING' && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
         if (!event.repeat) this.spawnObject();
+        this.keys.add('Space');
         return;
       }
       if (event.target instanceof HTMLButtonElement && (event.code === 'Enter' || event.code === 'Space')) return;
       const controls = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'Enter'];
       if (!controls.includes(event.code)) return;
       event.preventDefault();
-      if (!event.repeat && (event.code === 'Enter' || event.code === 'Space') && this.state !== 'PLAYING' && (this.state !== 'GAME_OVER' || this.crashTime > 0.7)) this.start();
-      this.keys.add(event.code);
+      const launching = this.state !== 'PLAYING';
+      if (!event.repeat && (event.code === 'Enter' || event.code === 'Space') && launching && (this.state !== 'GAME_OVER' || this.crashTime > 0.7)) this.start();
+      if (!launching) this.keys.add(event.code);
     }, options);
     window.addEventListener('keyup', event => { this.keys.delete(event.code); }, options);
     window.addEventListener('blur', () => { this.keys.clear(); this.releasePointer(); this.pause(); this.audio.thrust(false); }, options);
@@ -382,6 +469,7 @@ export class Game {
     if (this.state === 'PLAYING' || this.state === 'PAUSED' || (this.state === 'GAME_OVER' && this.crashTime < 0.7)) return;
     void this.audio.unlock();
     this.state = 'PLAYING';
+    this.resetRun();
     this.hull.reset();
     this.damageFlash = 0;
     this.resetExploration();
@@ -415,6 +503,18 @@ export class Game {
 
   private crash(): void {
     this.state = 'GAME_OVER';
+    this.releaseFire();
+    this.releasePointer();
+    element('final-time').textContent = `${this.activeSeconds.toFixed(1)}s`;
+    element('final-combo').textContent = String(this.combo.best);
+    element('final-cleared').textContent = String(this.cleared);
+    element('final-fields').textContent = `${this.director.cleanCompleted}/${this.director.completed}`;
+    element('final-near-misses').textContent = String(this.nearMisses);
+    element('final-bonus').textContent = this.formatScore(this.combo.totalBonus);
+    element('final-cause').textContent = `สาเหตุ: ${this.lastDamage} · Hull หมด`;
+    element('final-tip').textContent = this.combo.best < 3
+      ? 'เป้าหมายรอบหน้า: ต่อคอมโบให้ถึง 3 ด้วยคอร์หรือเป้าหมายภายใน 5 วินาที'
+      : `เป้าหมายรอบหน้า: ทำคอมโบให้ถึง ${this.combo.best + 1} · Warp ช่วยหนี แต่ไม่ได้โบนัสผ่าน Field แบบสมบูรณ์`;
     this.resetExploration();
     this.crashTime = 0;
     this.particles.burst(this.player.group.position, true);
@@ -423,7 +523,7 @@ export class Game {
     const finalScore = Math.floor(this.score);
     const isRecord = finalScore > this.best;
     this.best = Math.max(this.best, finalScore);
-    try { localStorage.setItem('voidrunner.best', String(this.best)); } catch { /* In-memory best remains available when storage is blocked. */ }
+    try { localStorage.setItem(FLIGHT_SCORE_KEY, String(this.best)); } catch { /* In-memory best remains available when storage is blocked. */ }
     element('final-score').textContent = this.formatScore(finalScore);
     element('final-best').textContent = this.formatScore(this.best);
     element('final-distance').textContent = `${formatLightYears(this.distance)} LY`;
@@ -447,6 +547,7 @@ export class Game {
     const visible = this.aimPosition.z >= -1 && this.aimPosition.z <= 1 && Math.abs(this.aimPosition.x) <= 1 && Math.abs(this.aimPosition.y) <= 1;
     this.reticle.hidden = !visible;
     this.reticle.classList.toggle('locked', locked);
+    this.reticle.classList.toggle('hit', this.hitFeedback > 0);
     this.reticle.style.left = `${(this.aimPosition.x + 1) * 0.5 * this.viewport.clientWidth}px`;
     this.reticle.style.top = `${(1 - this.aimPosition.y) * 0.5 * this.viewport.clientHeight}px`;
   }
@@ -485,6 +586,18 @@ export class Game {
       this.stars.update(dt, this.reducedMotion ? 1 : 5);
       this.obstacles.update(dt * 0.35, 8, null);
     } else if (this.state === 'PLAYING') {
+      this.activeSeconds += dt;
+      this.importantToast = Math.max(0, this.importantToast - dt);
+      this.hitFeedback = Math.max(0, this.hitFeedback - dt);
+      this.combo.update(dt, this.director.resting);
+      const field = this.director.update(dt, this.horizon.phase !== 'DORMANT' || this.visitors.approaching, this.obstacles.hazardsRemain);
+      this.obstacles.setEncounter(this.director.spawnMode, this.director.corridorX, this.director.pattern, this.director.patternSeed);
+      if (field.completed) {
+        const bonus = field.clean ? 500 : 200;
+        this.score += bonus;
+        this.showFeedback(`${field.clean ? 'PERFECT FIELD' : 'FIELD COMPLETE'} +${bonus} · พักเก็บ Energy`);
+        this.audio.pickup(field.clean ? 6 : 3);
+      }
       this.hull.update(dt);
       this.damageFlash = Math.max(0, this.damageFlash - dt);
       this.ui.flash.style.opacity = this.reducedMotion ? '0' : String(this.damageFlash * 0.6);
@@ -501,7 +614,7 @@ export class Game {
       const horizontal = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
       const vertical = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));
       this.player.steer(horizontal, vertical, dt);
-      const transit = this.horizon.update(dt, speed, this.player.group.position, journeyAt(this.routeTime).index, JOURNEY_ZONES.length);
+      const transit = this.horizon.update(dt, speed, this.player.group.position, journeyAt(this.routeTime).index, JOURNEY_ZONES.length, !this.director.exclusive && !this.visitors.approaching);
       this.player.drag(this.horizon.pull.x, this.horizon.pull.y);
       if (transit.entered) this.audio.warp();
       if (transit.destination !== null) {
@@ -523,15 +636,26 @@ export class Game {
       this.debris.update(dt, speed);
       this.nebula.update(dt, speed, this.player.group.position);
       this.spawner.update(dt, speed * dt, this.clearObstacle);
+      if (dt > 0 && (this.keys.has('Space') || this.firePointer !== null)) this.spawnObject();
       this.warpPosition.copy(this.previousPosition).lerp(this.player.group.position, dt > 0 ? step.warpSeconds / dt : 0);
       const phased = this.obstacles.update(step.warpSeconds, baseSpeed * WARP_FACTOR, this.warpPosition, true);
-      const normal = this.obstacles.update(step.normalSeconds, baseSpeed, this.player.group.position);
+      const normal = this.obstacles.update(step.normalSeconds, baseSpeed, this.player.group.position, false, !this.hull.invulnerable);
       this.visitors.update(step.warpSeconds, baseSpeed * WARP_FACTOR, this.warpPosition, true);
-      const encounter = this.visitors.update(step.normalSeconds, baseSpeed, this.player.group.position, false);
+      const encounter = this.visitors.update(step.normalSeconds, baseSpeed, this.player.group.position, false, !this.director.exclusive && this.horizon.phase === 'DORMANT');
+      if (step.warpSeconds > 0) this.director.forfeitClean();
       if (encounter.fired) this.audio.alienFire();
       element('visitor-warning').hidden = !this.visitors.approaching;
+      const alienStatus = `◇ ${this.visitors.attackStatus}`;
+      if (this.ui.alienStatus.textContent !== alienStatus) this.ui.alienStatus.textContent = alienStatus;
+      const alienHull = this.visitors.hullRemaining > 0 ? `HULL ${this.visitors.hullRemaining}/3` : '';
+      if (this.ui.alienHull.textContent !== alienHull) this.ui.alienHull.textContent = alienHull;
       const damage = normal.crashed || encounter.collided ? 40 : encounter.shotHit ? 20 : 0;
-      if (this.hull.damage(damage)) {
+      const damaged = this.hull.damage(damage);
+      if (damaged) {
+        this.combo.break();
+        this.director.forfeitClean();
+        this.lastDamage = normal.crashed ? 'ชนสิ่งกีดขวาง' : encounter.collided ? 'ชนยานเอเลี่ยน' : 'กระสุนเอเลี่ยน';
+        this.showFeedback(`HULL −${damage} · COMBO RESET`);
         this.damageFlash = 0.25;
         this.ui.hullStatus.textContent = `ยานเสียความคงทน −${damage} · ป้องกันซ้ำ 1 วินาที`;
         if (this.hull.value > 0) this.audio.impact();
@@ -546,10 +670,21 @@ export class Game {
         this.exploration.collect();
         const multiplier = multiplierFor(this.cores);
         this.score += 100 * multiplier;
+        if (!damaged) this.recordSkill();
         this.particles.burst(position);
         this.audio.pickup(multiplier);
-        this.ui.toast.textContent = `ENERGY CAPTURED +${100 * multiplier}`;
-        this.toastTime = 1.2;
+        if (this.importantToast === 0) {
+          this.ui.toast.textContent = `ENERGY CAPTURED +${100 * multiplier}`;
+          this.toastTime = 1.2;
+        }
+      }
+      if (!damaged && !this.hull.invulnerable) {
+        for (let i = 0; i < normal.nearMisses; i++) {
+          this.nearMisses++;
+          this.score += 50;
+          this.showFeedback('NEAR MISS +50');
+          this.recordSkill();
+        }
       }
       this.toastTime = Math.max(0, this.toastTime - dt);
       this.ui.toast.classList.toggle('visible', this.toastTime > 0);
@@ -579,6 +714,17 @@ export class Game {
   };
 
   private updateHud(speed: number): void {
+    this.ui.combo.textContent = this.combo.count > 0 ? `${this.combo.count} CHAIN` : 'BUILD A CHAIN';
+    this.ui.comboPanel.classList.toggle('hot', this.combo.count >= 6);
+    this.ui.comboTime.value = this.combo.remaining / COMBO_SECONDS;
+    const phase = this.director.phase;
+    this.ui.fieldNotice.hidden = phase === 'CRUISE';
+    this.ui.fieldNotice.dataset.phase = phase;
+    const fieldMessage = phase === 'WARNING'
+      ? `◇ ${this.director.fieldName} · ${this.director.fieldHint} · ${this.director.remaining > 0 ? `เตรียม ${Math.ceil(this.director.remaining)}s` : 'รอทางโล่ง'}`
+      : phase === 'RECOVERY' ? `✓ RECOVERY ${Math.ceil(this.director.remaining)}s · เก็บคอร์ · พักเวลาคอมโบ`
+      : `◇ ${this.director.fieldName} · ตามคอร์ผ่านช่องว่าง · ${phase === 'CLEARING' ? 'แนวสุดท้าย' : `${Math.ceil(this.director.remaining)}s`} · ไม่โดน/ไม่ Warp รับโบนัสเพิ่ม`;
+    if (this.ui.fieldNotice.textContent !== fieldMessage) this.ui.fieldNotice.textContent = fieldMessage;
     this.ui.score.textContent = this.formatScore(Math.floor(this.score));
     const journey = journeyAt(this.routeTime);
     this.ui.hull.value = this.hull.value;
@@ -608,6 +754,8 @@ export class Game {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.releaseFire();
+    this.releasePointer();
     cancelAnimationFrame(this.frameId);
     this.events.abort();
     this.audio.dispose();
