@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#050510" />
+    <meta name="description" content="Voidrunner — a procedural 3D endless flight through the unknown." />
+    <title>VOIDRUNNER — Beyond the edge</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport" aria-label="3D space flight game"></div>
+      <div class="vignette"></div>
+      <header class="topbar">
+        <a class="brand" href="./" aria-label="Voidrunner home"><span class="brand-mark">V<span></span></span> VOIDRUNNER<span class="brand-dot">®</span></a>
+        <div class="top-status"><span class="status-dot"></span> FLIGHT SYSTEMS ONLINE <span class="divider">/</span> SECTOR 07</div>
+        <button id="mute" class="sound-button" aria-label="Mute sound" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span id="sound-label">SOUND ON</span></button>
+      </header>
+      <main id="menu" class="screen menu-screen">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="tiny-cross">✦</span> ENDLESS SPACE FLIGHT <span class="tag">V.01</span></div>
+          <h1>BEYOND<br />THE <span>EDGE.</span></h1>
+          <p class="hero-description">From the pale blue dot to Andromeda.<br />Explore the cosmos. Chase the light. Go further.</p>
+          <button id="launch" class="primary-button"><span class="launch-icon">↗</span> LAUNCH <span class="button-arrow">→</span></button>
+          <div class="launch-caption"><kbd>ENTER</kbd> TO INITIATE FLIGHT</div>
+          <div class="personal-best"><span class="record-icon">♧</span><div><span class="micro-label">PERSONAL BEST</span><strong id="menu-best">000000</strong></div><span class="best-unit">PTS</span></div>
+        </div>
+        <div class="ship-display" aria-hidden="true"><div class="target-corner top-left"></div><div class="target-corner bottom-right"></div><div class="ship-label"><span class="status-dot"></span> INTERCEPTOR / VX–01<small>LIGHT CLASS · DEEP SPACE READY</small></div><div class="ship-coordinate">X 07.382<br />Y 24.091<br />Z ∞</div><div class="orbit-label">ENGINE OUTPUT <span>100%</span><i></i></div></div>
+        <div class="briefing">
+          <div class="briefing-heading"><span>FLIGHT BRIEFING</span><span>03 DIRECTIVES <span class="lime">↙</span></span></div>
+          <div class="briefing-grid">
+            <div class="briefing-item"><span class="directive-number">01</span><div><h2>TAKE CONTROL</h2><p><span class="key-group"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> or arrows · Move mouse to steer (no click)<span class="touch-hint"> · Drag on touch</span></p></div><span class="directive-symbol">⌘</span></div>
+            <div class="briefing-item"><span class="directive-number">02</span><div><h2>CHASE THE LIGHT</h2><p>Collect energy. Build your multiplier.</p></div><span class="ring-symbol"></span></div>
+            <div class="briefing-item"><span class="directive-number">03</span><div><h2>CLEAR &amp; WARP</h2><p>Space: clear rocks &amp; ice +100 · Right click: warp.</p></div><span class="asteroid-symbol">◇</span></div>
+          </div>
+        </div>
+      </main>
+      <section id="hud" class="hud" hidden aria-label="Flight telemetry">
+        <div class="score-panel"><span class="micro-label">MISSION SCORE</span><strong id="score">000000</strong><span id="multiplier" class="multiplier">×1 MULTIPLIER</span></div>
+        <div class="flight-stats"><div><span class="micro-label">BEST SCORE</span><strong id="hud-best">000000</strong></div><div><span class="micro-label">WARP VELOCITY</span><strong><span id="speed">0.000054</span><small> LY/S</small></strong></div><div><span class="micro-label">JOURNEY DISTANCE</span><strong><span id="distance">0.000000</span><small> LY</small></strong><span id="distance-au" class="micro-label">0.00 AU</span></div></div>
+        <button id="pause-button" class="sound-button pause-button" aria-label="Pause game">Ⅱ PAUSE <kbd>ESC</kbd></button>
+        <div class="ability-panel"><div class="energy-heading"><span>WARP ENERGY</span><strong id="energy-value">0/100</strong></div><meter id="energy-meter" min="0" max="100" value="0" aria-label="Warp energy"></meter><div class="ability-buttons"><button id="spawn-button" type="button">CLEAR [SPACE]</button><button id="warp-button" type="button" aria-disabled="true">WARP · ENERGY 0/50</button></div><p id="ability-status" role="status">คลิกขวาเพื่อวาร์ป · ต้องใช้ 50 Energy (2 คอร์)</p><small>WARP 3s / 2.5× · COST 50 ENERGY<br />ENERGY CORE +25 · WARP PASSES THROUGH OBSTACLES</small></div>
+        <aside class="zone-card"><span id="zone-counter" class="micro-label">COSMIC ATLAS / 01 OF 24</span><h2 id="zone-name">SOL SYSTEM</h2><p id="zone-subtitle">ระบบสุริยะ · โลกและเพื่อนบ้าน</p><p id="zone-detail">A pale blue world beneath a thin atmosphere.</p><progress id="zone-progress" max="1" value="0" aria-label="Progress through current region"></progress><small id="route-note">CINEMATIC ROUTE · NOT TO SCALE</small><button id="read-fact" class="read-fact" type="button">พักเกมเพื่ออ่านเรื่องนี้ <kbd>ESC</kbd></button></aside>
+        <div id="horizon-status" class="horizon-status" role="status" hidden></div>
+        <div id="visitor-warning" class="visitor-warning" role="status" hidden>◇ FRIENDLY VISITOR — GIVE WAY<small>เอเลี่ยนเป็นมิตร · หลบเส้นทางบิน · หากชนจะจบรอบ</small></div>
+        <div id="aim-reticle" class="flight-crosshair" aria-hidden="true" hidden><span></span></div><div id="pickup-toast" class="pickup-toast">ENERGY CAPTURED +100</div><div class="flight-bottom"><span><i class="status-dot"></i> LIVE FLIGHT</span><span>AVOID IMPACT · COLLECT ENERGY</span><span id="sector">SECTOR 07</span></div>
+      </section>
+      <section id="game-over" class="screen game-over-screen" hidden aria-labelledby="over-title">
+        <div class="over-card"><div class="eyebrow"><span class="tiny-cross">✦</span> FLIGHT RECORDER / SIGNAL LOST</div><h2 id="over-title">END OF<br /><span>TRANSMISSION.</span></h2><p>The void is endless. So is your potential.</p><div id="new-record" class="record-badge" hidden>NEW PERSONAL BEST ↗</div><div class="final-stats"><div><span class="micro-label">FINAL SCORE</span><strong id="final-score">000000</strong></div><div><span class="micro-label">DISTANCE</span><strong id="final-distance">0.00 <small>KM</small></strong></div><div><span class="micro-label">BEST SCORE</span><strong id="final-best">000000</strong></div></div><button id="retry" class="primary-button">RETRY FLIGHT <span class="button-arrow">↗</span></button><div class="launch-caption"><kbd>SPACE</kbd> OR <kbd>ENTER</kbd> TO REDEPLOY</div></div>
+      </section>
+      <section id="pause-screen" class="screen game-over-screen pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="over-card"><div class="eyebrow">NAVIGATION ON HOLD</div><h2 id="pause-title">FLIGHT<br /><span>PAUSED.</span></h2><p>หยุดเวลาไว้แล้ว · อ่านได้โดยไม่ต้องหลบสิ่งกีดขวาง</p><article class="reading-card" aria-label="ความรู้เกี่ยวกับบริเวณปัจจุบัน"><span id="reading-region" class="micro-label"></span><h3 id="reading-title"></h3><p id="reading-fact"></p><small>ภาพและเส้นทางเป็นการจำลองเชิงศิลป์ ไม่ใช่มาตราส่วนจริง</small></article><div class="pause-actions"><button id="continue" class="primary-button">CONTINUE <span class="button-arrow">→</span></button><button id="exit-flight" class="secondary-button">EXIT TO MENU</button></div><p class="pause-note">ออกเพื่อจบรอบปัจจุบันและกลับหน้าเริ่มต้น · เก็บคะแนนสูงสุดไว้</p><div class="launch-caption"><kbd>ESC</kbd> TO CONTINUE</div></div>
+      </section>
+      <div id="flash" class="impact-flash"></div>
+      <footer class="footer"><span>DEEP SPACE DIVISION <span class="footer-slash">/</span> EST. 2086</span><span class="footer-center">NO DESTINATION. JUST DISTANCE.</span><span class="footer-right"><span class="status-dot"></span> ALL SYSTEMS NOMINAL</span></footer>
+      <div id="error" class="error" role="alert" hidden></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

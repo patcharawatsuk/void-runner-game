@@ -1,0 +1,349 @@
+import * as THREE from 'three';
+
+type ObstacleKind = 'asteroid' | 'ice' | 'comet' | 'core';
+type NaturalKind = Exclude<ObstacleKind, 'core'>;
+
+/** Deterministic, seam-safe deformation; variants never consume gameplay randomness. */
+function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeometry {
+  const icy = kind === 'ice';
+  const geometry = icy
+    ? new THREE.OctahedronGeometry(1, 1 + variant % 2)
+    : new THREE.IcosahedronGeometry(1, 5);
+  const positions = geometry.getAttribute('position');
+  const colors = new Float32Array(positions.count * 3);
+  const dark = new THREE.Color(icy ? 0x367b99 : kind === 'comet' ? 0x343e45 : [0x38343a, 0x49392f, 0x303b43, 0x45423b][variant % 4]!);
+  const light = new THREE.Color(icy ? 0xd6f5ff : kind === 'comet' ? 0xa4bac3 : [0x9c9385, 0xb19779, 0x8b9a9c, 0xb2aaa0][variant % 4]!);
+  const color = new THREE.Color();
+  const craters = Array.from({ length: 7 }, (_, index) => {
+    const y = -0.85 + index * 0.28;
+    const angle = index * 2.39996 + variant * 1.7;
+    const ring = Math.sqrt(1 - y * y);
+    return { x: Math.cos(angle) * ring, y, z: Math.sin(angle) * ring, width: 0.19 + (index % 3) * 0.075 };
+  });
+  let extent = 0;
+  for (let i = 0; i < positions.count; i++) {
+    const length = Math.hypot(positions.getX(i), positions.getY(i), positions.getZ(i));
+    const x = positions.getX(i) / length;
+    const y = positions.getY(i) / length;
+    const z = positions.getZ(i) / length;
+    const broad = Math.sin(x * 4 + variant) * Math.cos(y * 5 - z * 3);
+    const grain = Math.sin(x * 39 + y * 23 + z * 31) * Math.cos(y * 37 - z * 29);
+    let relief = 0;
+    let basin = 0;
+    if (!icy) {
+      for (const crater of craters) {
+        const distance = Math.sqrt(Math.max(0, 2 - 2 * (x * crater.x + y * crater.y + z * crater.z))) / crater.width;
+        const bowl = Math.exp(-distance * distance * 3);
+        const rim = Math.exp(-(((distance - 0.92) / 0.19) ** 2));
+        relief += rim * 0.055 - bowl * 0.19;
+        basin += bowl;
+      }
+    }
+    const radius = 0.94 + broad * (icy ? 0.16 : 0.1) + grain * (icy ? 0.035 : 0.025) + relief;
+    const px = x * radius * (variant % 3 === 0 ? 1.22 : 0.94);
+    const py = y * radius * (variant % 3 === 1 ? 1.18 : 0.84);
+    const pz = z * radius * (variant % 3 === 2 ? 1.24 : 0.93);
+    positions.setXYZ(i, px, py, pz);
+    extent = Math.max(extent, Math.hypot(px, py, pz));
+    const frost = kind === 'comet' ? Math.max(0, Math.sin(x * 9 + y * 7 - z * 6)) * 0.42 : 0;
+    color.copy(dark).lerp(light, THREE.MathUtils.clamp(0.48 + broad * 0.25 + grain * 0.13 - basin * 0.3 + frost, 0, 1));
+    color.toArray(colors, i * 3);
+  }
+  // All variants fit the same unit sphere; tails never influence collision radii.
+  geometry.scale(1 / extent, 1 / extent, 1 / extent);
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeVertexNormals();
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function cometTailGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.CylinderGeometry(1.8, 0.34, 8, 16, 16, true);
+  const positions = geometry.getAttribute('position');
+  const colors = new Float32Array(positions.count * 4);
+  const color = new THREE.Color();
+  const near = new THREE.Color(0xb1e7ed);
+  const far = new THREE.Color(0x496fa5);
+  for (let i = 0; i < positions.count; i++) {
+    const t = (positions.getY(i) + 4) / 8;
+    positions.setXYZ(i, positions.getX(i) + t * t * 0.8, positions.getZ(i) * 0.7, -0.3 - t * 8);
+    color.copy(near).lerp(far, t);
+    color.toArray(colors, i * 4);
+    colors[i * 4 + 3] = (1 - t) ** 2 * (0.07 + Math.sin(t * Math.PI) * 0.16);
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+interface PooledObstacle {
+  readonly kind: ObstacleKind;
+  readonly object: THREE.Group;
+  readonly solid: THREE.Mesh;
+  active: boolean;
+  radius: number;
+  spinX: number;
+  spinY: number;
+  spinZ: number;
+  scale: number;
+  phase: number;
+}
+
+const PLAYER_RADIUS = 0.4;
+const SAFE_SECONDS = 2;
+const random = (min: number, max: number): number => min + Math.random() * (max - min);
+
+/** Squared distance from the relative player sweep to the solid's center. */
+function sweptDistanceSquared(
+  sx: number, sy: number, sz: number,
+  ex: number, ey: number, ez: number,
+): number {
+  const dx = ex - sx;
+  const dy = ey - sy;
+  const dz = ez - sz;
+  const lengthSquared = dx * dx + dy * dy + dz * dz;
+  const t = lengthSquared > 0
+    ? THREE.MathUtils.clamp(-(sx * dx + sy * dy + sz * dz) / lengthSquared, 0, 1)
+    : 0;
+  return (sx + dx * t) ** 2 + (sy + dy * t) ** 2 + (sz + dz * t) ** 2;
+}
+
+export class ObstacleManager {
+  private readonly root = new THREE.Group();
+  private readonly pool: PooledObstacle[] = [];
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly previousPlayer = new THREE.Vector3();
+  private readonly clearanceBounds = new THREE.Box3();
+  private readonly aimRay = new THREE.Ray();
+  private readonly aimIntersection = new THREE.Vector3();
+  private previousPlayerValid = false;
+  private wasPlaying = false;
+  private menuSeeded = false;
+  private elapsed = 0;
+  private spawnCountdown = 0.2;
+  private disposed = false;
+
+  constructor(scene: THREE.Scene) {
+    this.root.name = 'pooled-obstacles';
+    scene.add(this.root);
+
+    const shapes: Record<NaturalKind, THREE.BufferGeometry[]> = {
+      asteroid: Array.from({ length: 4 }, (_, i) => naturalGeometry('asteroid', i)),
+      ice: Array.from({ length: 4 }, (_, i) => naturalGeometry('ice', i)),
+      comet: Array.from({ length: 3 }, (_, i) => naturalGeometry('comet', i)),
+    };
+    const tailGeometry = cometTailGeometry();
+    const coreGeometry = new THREE.TorusGeometry(0.72, 0.13, 8, 20);
+    const innerCoreGeometry = new THREE.OctahedronGeometry(0.23);
+    this.geometries.push(...shapes.asteroid, ...shapes.ice, ...shapes.comet, tailGeometry, coreGeometry, innerCoreGeometry);
+
+    const surfaces: Record<NaturalKind, THREE.Material> = {
+      asteroid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, flatShading: true }),
+      ice: new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.22, metalness: 0, clearcoat: 0.65, clearcoatRoughness: 0.15, ior: 1.31, flatShading: true }),
+      comet: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0, flatShading: true }),
+    };
+    const tailMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+    const coreMaterial = new THREE.MeshBasicMaterial({ color: 0x82ffd7, toneMapped: false });
+    const innerCoreMaterial = new THREE.MeshBasicMaterial({ color: 0xe1fff4, toneMapped: false });
+    this.materials.push(...Object.values(surfaces), tailMaterial, coreMaterial, innerCoreMaterial);
+
+    const counts: ReadonlyArray<readonly [ObstacleKind, number]> = [
+      ['asteroid', 18], ['ice', 10], ['comet', 10], ['core', 14],
+    ];
+    for (const [kind, count] of counts) {
+      for (let i = 0; i < count; i++) {
+        const object = new THREE.Group();
+        object.name = kind;
+        object.visible = false;
+        const solid = kind === 'core'
+          ? new THREE.Mesh(coreGeometry, coreMaterial)
+          : new THREE.Mesh(shapes[kind][i % shapes[kind].length]!, surfaces[kind]);
+        solid.name = kind === 'core' ? 'core-ring' : `${kind}-nucleus`;
+        object.add(solid);
+        if (kind === 'core') {
+          object.add(new THREE.Mesh(innerCoreGeometry, innerCoreMaterial));
+        } else if (kind === 'comet') {
+          const tail = new THREE.Mesh(tailGeometry, tailMaterial);
+          tail.name = 'comet-tail';
+          object.add(tail);
+        }
+        this.root.add(object);
+        this.pool.push({ kind, object, solid, active: false, radius: 1, spinX: 0, spinY: 0, spinZ: 0, scale: 1, phase: 0 });
+      }
+    }
+    this.reset();
+  }
+
+  update(dt: number, speed: number, playerPosition: THREE.Vector3 | null, phased = false): { crashed: boolean; pickups: THREE.Vector3[] } {
+    const result = { crashed: false, pickups: [] as THREE.Vector3[] };
+    if (this.disposed || !Number.isFinite(dt) || dt <= 0) return result;
+    const playing = playerPosition !== null;
+    if (playing && !this.wasPlaying) this.reset();
+    this.wasPlaying = playing;
+    if (!playing && !this.menuSeeded) {
+      this.menuSeeded = true;
+      for (let i = 0; i < 16; i++) {
+        const item = this.spawn(i % 4 === 0 ? 'core' : i % 3 === 0 ? 'comet' : i % 3 === 1 ? 'ice' : 'asteroid');
+        if (item) item.object.position.z = -185 + i * 9;
+      }
+    }
+
+    const previousElapsed = this.elapsed;
+    this.elapsed = playing ? this.elapsed + dt : 0;
+    const movement = Math.max(0, Number.isFinite(speed) ? speed : 0) * dt;
+    const canCollide = playing && this.elapsed >= SAFE_SECONDS;
+    for (const item of this.pool) {
+      if (!item.active) continue;
+      const position = item.object.position;
+      const previousZ = position.z;
+      position.z += movement;
+      // Spin only the nucleus: the decorative tail always trails travel along -Z.
+      const rotation = item.kind === 'core' ? item.object.rotation : item.solid.rotation;
+      rotation.x += item.spinX * dt;
+      rotation.y += item.spinY * dt;
+      rotation.z += item.spinZ * dt;
+      item.phase += dt * 2.8;
+      if (item.kind === 'core') item.object.scale.setScalar(1 + Math.sin(item.phase) * 0.08);
+
+      // Test before recycling: a long frame can carry an object through the player and past z=20.
+      if (canCollide && playerPosition) {
+        const previous = this.previousPlayerValid ? this.previousPlayer : playerPosition;
+        const distanceSquared = sweptDistanceSquared(
+          previous.x - position.x, previous.y - position.y, previous.z - previousZ,
+          playerPosition.x - position.x, playerPosition.y - position.y, playerPosition.z - position.z,
+        );
+        const hitRadius = item.kind === 'core' ? 1.35 : item.radius + PLAYER_RADIUS;
+        if (distanceSquared <= hitRadius * hitRadius) {
+          if (item.kind === 'core') {
+            result.pickups.push(new THREE.Vector3(position.x, position.y, playerPosition.z));
+            this.recycle(item);
+          } else if (!phased) {
+            result.crashed = true;
+          }
+        }
+      }
+      if (position.z > 20) this.recycle(item);
+    }
+
+    const spawningTime = playing
+      ? Math.max(0, this.elapsed - SAFE_SECONDS) - Math.max(0, previousElapsed - SAFE_SECONDS)
+      : dt;
+    this.spawnCountdown -= spawningTime;
+    const difficulty = playing ? Math.min(1, Math.max(0, this.elapsed - SAFE_SECONDS) / 120) : 0;
+    const interval = playing ? 1.25 - difficulty * 0.78 : 1.1;
+    let spawned = 0;
+    while (this.spawnCountdown <= 0 && spawned < 4) {
+      const roll = Math.random();
+      const cometChance = playing ? 0.08 + difficulty * 0.22 : 0.12;
+      const kind: ObstacleKind = roll < cometChance ? 'comet' : roll < 0.68 ? 'asteroid' : 'ice';
+      this.spawn(kind);
+      if (Math.random() < 0.6) this.spawn('core');
+      this.spawnCountdown += interval;
+      spawned++;
+    }
+    // Do not dump a backlog of hazards into the same slice of space after a suspended tab.
+    if (this.spawnCountdown < 0) this.spawnCountdown = interval;
+    if (playerPosition) this.previousPlayer.copy(playerPosition);
+    this.previousPlayerValid = playing;
+    return result;
+  }
+
+  aimAt(origin: THREE.Vector3, target: THREE.Vector3): boolean {
+    this.aimRay.origin.copy(origin);
+    this.aimRay.origin.z -= 1.5;
+    this.aimRay.direction.set(0, 0, -1);
+    let nearest = Infinity;
+    let found = false;
+    for (const item of this.pool) {
+      if (!item.active || item.kind === 'core') continue;
+      item.solid.updateWorldMatrix(true, false);
+      this.clearanceBounds.copy(item.solid.geometry.boundingBox!).applyMatrix4(item.solid.matrixWorld).expandByScalar(0.09);
+      if (!this.aimRay.intersectBox(this.clearanceBounds, this.aimIntersection)) continue;
+      const distance = this.aimRay.origin.distanceToSquared(this.aimIntersection);
+      if (distance < nearest) {
+        nearest = distance;
+        target.copy(this.aimIntersection);
+        found = true;
+      }
+    }
+    return found;
+  }
+
+  clearOverlapping(bounds: THREE.Box3, hitPosition: THREE.Vector3): boolean {
+    let nearest: PooledObstacle | undefined;
+    for (const item of this.pool) {
+      if (!item.active || item.kind === 'core') continue;
+      item.solid.updateWorldMatrix(true, false);
+      // Never include the comet's translucent decoration in projectile clearance.
+      this.clearanceBounds.copy(item.solid.geometry.boundingBox!).applyMatrix4(item.solid.matrixWorld);
+      if (bounds.intersectsBox(this.clearanceBounds) && (!nearest || item.object.position.z > nearest.object.position.z)) nearest = item;
+    }
+    if (!nearest) return false;
+    hitPosition.copy(nearest.object.position);
+    this.recycle(nearest);
+    return true;
+  }
+
+  reset(): void {
+    for (const item of this.pool) this.recycle(item);
+    this.elapsed = 0;
+    this.spawnCountdown = 0.2;
+    this.previousPlayerValid = false;
+    this.wasPlaying = false;
+    this.menuSeeded = false;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.root.removeFromParent();
+    this.root.clear();
+    for (const geometry of this.geometries) geometry.dispose();
+    for (const material of this.materials) material.dispose();
+    this.pool.length = 0;
+    this.geometries.length = 0;
+    this.materials.length = 0;
+  }
+
+  private spawn(kind: ObstacleKind): PooledObstacle | undefined {
+    let item: PooledObstacle | undefined;
+    for (const candidate of this.pool) {
+      if (!candidate.active && candidate.kind === kind) {
+        item = candidate;
+        break;
+      }
+    }
+    if (!item) return undefined;
+    item.active = true;
+    item.object.visible = true;
+    item.object.rotation.set(0, 0, 0);
+    item.object.scale.setScalar(1);
+    item.object.position.set(random(-6.5, 6.5), random(-3.5, 3.5), random(-190, -150));
+    item.spinX = 0;
+    item.spinY = 0;
+    item.spinZ = 0;
+    item.solid.rotation.set(0, 0, 0);
+    item.phase = random(0, Math.PI * 2);
+    if (kind === 'core') {
+      item.radius = 1.35;
+      item.spinZ = random(-0.6, 0.6);
+    } else {
+      item.scale = kind === 'asteroid' ? random(0.65, 1.35) : random(0.8, 1.65);
+      item.object.scale.setScalar(item.scale);
+      item.radius = item.scale * (kind === 'asteroid' ? 0.84 : 0.6);
+      item.solid.rotation.set(random(0, Math.PI), random(0, Math.PI), random(0, Math.PI));
+      item.spinX = random(-0.7, 0.7);
+      item.spinY = random(-0.8, 0.8);
+      item.spinZ = random(-0.4, 0.4);
+    }
+    return item;
+  }
+
+  private recycle(item: PooledObstacle): void {
+    item.active = false;
+    item.object.visible = false;
+  }
+}
