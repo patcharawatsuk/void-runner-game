@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { DebrisImpact } from './DebrisEffects';
 
 type ObstacleKind = 'asteroid' | 'ice' | 'comet' | 'core';
 type NaturalKind = Exclude<ObstacleKind, 'core'>;
@@ -272,7 +273,14 @@ export class ObstacleManager {
     return found;
   }
 
-  clearOverlapping(bounds: THREE.Box3, hitPosition: THREE.Vector3): boolean {
+  targetIn(bounds: THREE.Box3, hitPosition: THREE.Vector3): boolean {
+    const nearest = this.findOverlapping(bounds);
+    if (!nearest) return false;
+    hitPosition.copy(nearest.object.position);
+    return true;
+  }
+
+  private findOverlapping(bounds: THREE.Box3): PooledObstacle | undefined {
     let nearest: PooledObstacle | undefined;
     for (const item of this.pool) {
       if (!item.active || item.kind === 'core') continue;
@@ -281,8 +289,17 @@ export class ObstacleManager {
       this.clearanceBounds.copy(item.solid.geometry.boundingBox!).applyMatrix4(item.solid.matrixWorld);
       if (bounds.intersectsBox(this.clearanceBounds) && (!nearest || item.object.position.z > nearest.object.position.z)) nearest = item;
     }
+    return nearest;
+  }
+
+  clearOverlapping(bounds: THREE.Box3, hitPosition: THREE.Vector3, impact?: DebrisImpact): boolean {
+    const nearest = this.findOverlapping(bounds);
     if (!nearest) return false;
     hitPosition.copy(nearest.object.position);
+    if (impact && nearest.kind !== 'core') {
+      impact.kind = nearest.kind;
+      impact.scale = nearest.scale;
+    }
     this.recycle(nearest);
     return true;
   }

@@ -1,1 +1,42 @@
-.horizon-status{position:fixed;left:5%;right:5%;top:106px;min-height:26px;padding:5px 10px;background:#111322e8;border-left:2px solid #b5a5ff;color:#e4dfff;font:12px/1.5 system-ui,Tahoma,sans-serif;pointer-events:none}.playing:has(#horizon-status:not([hidden])) .hud{top:155px}@media(max-width:700px){.horizon-status{top:80px;left:6%;right:6%;font-size:10px;padding:4px 6px;max-width:88%}.playing:has(#horizon-status:not([hidden])) .hud{top:140px}}
+.encounter-notices {
+  position: fixed;
+  left: 5%;
+  right: 5%;
+  top: 106px;
+  display: grid;
+  gap: 5px;
+  pointer-events: none;
+}
+.encounter-notices > div {
+  position: static;
+  min-height: 30px;
+  max-width: none;
+  margin: 0;
+  padding: 5px 10px;
+  font: 12px/1.5 system-ui, Tahoma, sans-serif;
+  letter-spacing: 0;
+}
+.horizon-status {
+  background: #111322ed;
+  border-left: 2px solid #b5a5ff;
+  color: #e4dfff;
+}
+.encounter-notices .visitor-warning {
+  background: #291311ed;
+  border-left: 2px solid #ff9c70;
+  color: #ffdec9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px 14px;
+}
+.encounter-notices .visitor-warning small { font: inherit; color: #f1bca3; }
+.playing:has(.encounter-notices > :not([hidden])) .hud { top: 155px; }
+.playing:has(#horizon-status:not([hidden])):has(#visitor-warning:not([hidden])) .hud { top: 195px; }
+@media (max-width: 700px) {
+  .encounter-notices { top: 80px; left: 6%; right: 6%; }
+  .encounter-notices > div { padding: 4px 6px; font-size: 11px; }
+  .playing:has(.encounter-notices > :not([hidden])) .hud { top: 140px; }
+  .playing:has(#horizon-status:not([hidden])):has(#visitor-warning:not([hidden])) .hud { top: 185px; }
+}

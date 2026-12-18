@@ -4,17 +4,53 @@ export class Audio {
   private master: GainNode | null = null;
   private engineGain: GainNode | null = null;
   private engine: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
+  private masterVolume = 1;
+  private voices = new Map<AudioScheduledSourceNode, () => void>();
+
+  constructor() {
+    try {
+      const stored = localStorage.getItem('voidrunner.volume');
+      const value = stored === null || stored.trim() === '' ? NaN : Number(stored);
+      if (Number.isFinite(value)) this.masterVolume = Math.max(0, Math.min(1, value));
+    } catch {
+      // Storage can be unavailable; retain the default in memory.
+    }
+  }
+
+  /** User volume in [0, 1], independent of mute; 1 retains the original 0.25 gain. */
+  get volume(): number {
+    return this.masterVolume;
+  }
+
+  /** Clamp the volume, ignore NaN, and persist when storage is available. */
+  setVolume(value: number): void {
+    if (Number.isNaN(value)) return;
+    this.masterVolume = Math.max(0, Math.min(1, value));
+    this.updateMaster();
+    try {
+      localStorage.setItem('voidrunner.volume', String(this.masterVolume));
+    } catch {
+      // The in-memory setting still works when storage is blocked or full.
+    }
+  }
+
+  private updateMaster(): void {
+    if (this.master && this.context) {
+      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.25 * this.masterVolume, this.context.currentTime, 0.03);
+    }
+  }
 
   async unlock(): Promise<void> {
     try {
       if (!this.context) {
         this.context = new AudioContext();
         this.master = this.context.createGain();
-        this.master.gain.value = this.muted ? 0 : 0.25;
+        this.master.gain.value = this.muted ? 0 : 0.25 * this.masterVolume;
         this.master.connect(this.context.destination);
         this.engineGain = this.context.createGain();
         this.engineGain.gain.value = 0;
-        const filter = this.context.createBiquadFilter();
+        const filter = this.engineFilter = this.context.createBiquadFilter();
         filter.type = 'lowpass';
         filter.frequency.value = 220;
         this.engine = this.context.createOscillator();
@@ -31,7 +67,7 @@ export class Audio {
 
   toggle(): boolean {
     this.muted = !this.muted;
-    if (this.master && this.context) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.25, this.context.currentTime, 0.03);
+    this.updateMaster();
     return this.muted;
   }
 
@@ -39,6 +75,11 @@ export class Audio {
     if (!this.context || !this.engineGain || !this.engine) return;
     this.engineGain.gain.setTargetAtTime(active ? 0.12 : 0, this.context.currentTime, 0.15);
     this.engine.frequency.setTargetAtTime(38 + speed * 0.65, this.context.currentTime, 0.15);
+  }
+
+  fire(): void {
+    this.tone(1450, 180, 0.14, 'triangle', 0.2);
+    this.tone(180, 65, 0.08, 'sine', 0.12);
   }
 
   pickup(multiplier: number): void {
@@ -51,21 +92,83 @@ export class Audio {
     this.tone(240, 1400, 0.65, 'sine', 0.12);
   }
 
+  impact(): void {
+    this.tone(95, 32, 0.22, 'sine', 0.4);
+    this.debris(0.18, 1400, 350, 0.25);
+  }
+
+  alienFire(): void {
+    this.tone(420, 1100, 0.16, 'triangle', 0.14);
+  }
+
   crash(): void {
     this.thrust(false);
-    this.tone(120, 22, 0.65, 'sawtooth', 0.65);
+    this.tone(105, 26, 0.55, 'sine', 0.65);
+    this.debris(0.42, 1700, 260, 0.5);
+    this.tone(780, 510, 0.18, 'sine', 0.12);
+    this.tone(1310, 990, 0.12, 'sine', 0.08);
+  }
+
+  /** Material-specific destruction, without stopping the ship's engine. */
+  shatter(kind: 'asteroid' | 'ice' | 'comet'): void {
+    if (kind === 'asteroid') {
+      this.tone(85, 30, 0.28, 'sine', 0.3);
+      this.debris(0.3, 1100, 180, 0.35);
+      this.tone(460, 310, 0.09, 'triangle', 0.06);
+    } else if (kind === 'ice') {
+      this.debris(0.22, 6500, 2400, 0.22);
+      this.tone(2700, 2100, 0.16, 'sine', 0.12);
+      this.tone(4130, 3300, 0.11, 'sine', 0.07);
+    } else {
+      this.tone(150, 42, 0.38, 'sine', 0.25);
+      this.debris(0.4, 3600, 450, 0.3);
+      this.tone(1800, 680, 0.2, 'triangle', 0.08);
+    }
+  }
+
+  private debris(duration: number, start: number, end: number, volume: number): void {
     const context = this.context;
     if (!context || !this.master) return;
-    const buffer = context.createBuffer(1, Math.floor(context.sampleRate * 0.55), context.sampleRate);
+    const now = context.currentTime;
+    const buffer = context.createBuffer(1, Math.floor(context.sampleRate * duration), context.sampleRate);
     const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 2;
+    for (let i = 0; i < data.length; i++) {
+      const progress = i / data.length;
+      // Irregularly spaced crunches within a rapidly decaying noise burst.
+      const crunch = 0.55 + 0.45 * Math.sin(progress * progress * 140) ** 2;
+      data[i] = (Math.random() * 2 - 1) * crunch * (1 - progress) ** 2;
+    }
     const source = context.createBufferSource();
     source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 0.7;
+    filter.frequency.setValueAtTime(start, now);
+    filter.frequency.exponentialRampToValueAtTime(end, now + duration);
     const gain = context.createGain();
-    gain.gain.value = 0.5;
-    source.connect(gain).connect(this.master);
-    source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start();
+    this.envelope(gain, volume, now, duration);
+    source.connect(filter).connect(gain).connect(this.master);
+    this.trackVoice(source, [filter, gain]);
+    source.start(now);
+    source.stop(now + duration);
+  }
+
+  private envelope(gain: GainNode, volume: number, now: number, duration: number): void {
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration - 0.005);
+    gain.gain.linearRampToValueAtTime(0, now + duration);
+  }
+
+  private trackVoice(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    const cleanup = () => {
+      source.onended = null;
+      source.disconnect();
+      for (const node of nodes) node.disconnect();
+      this.voices.delete(source);
+    };
+    this.voices.set(source, cleanup);
+    source.onended = cleanup;
   }
 
   private tone(start: number, end: number, duration: number, type: OscillatorType, volume: number): void {
@@ -76,10 +179,9 @@ export class Audio {
     oscillator.type = type;
     oscillator.frequency.setValueAtTime(start, now);
     oscillator.frequency.exponentialRampToValueAtTime(end, now + duration);
-    gain.gain.setValueAtTime(volume, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    this.envelope(gain, volume, now, duration);
     oscillator.connect(gain).connect(this.master);
-    oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+    this.trackVoice(oscillator, [gain]);
     oscillator.start(now);
     oscillator.stop(now + duration);
   }
@@ -89,11 +191,20 @@ export class Audio {
   }
 
   dispose(): void {
+    for (const [source, cleanup] of this.voices) {
+      source.stop();
+      cleanup();
+    }
     this.engine?.stop();
     this.engine?.disconnect();
+    this.engineFilter?.disconnect();
     this.engineGain?.disconnect();
     this.master?.disconnect();
     if (this.context) void this.context.close().catch(() => undefined);
     this.context = null;
+    this.master = null;
+    this.engine = null;
+    this.engineFilter = null;
+    this.engineGain = null;
   }
 }

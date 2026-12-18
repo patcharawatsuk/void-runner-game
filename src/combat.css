@@ -1,0 +1,15 @@
+.hull-panel { width: 235px; max-width: 45vw; margin-top: 18px; padding: 10px 12px; background: #071218e8; border-left: 2px solid #8ee5ba; color: #d5f7e4; font: 11px/1.5 system-ui, Tahoma, sans-serif; }
+.hull-panel label { display: flex; justify-content: space-between; gap: 6px; }
+.hull-panel meter { display: block; width: 100%; height: 12px; margin: 7px 0; accent-color: #8ee5ba; }
+.hull-panel meter::-webkit-meter-bar { background: #27383c; border: 0; }
+.hull-panel meter::-webkit-meter-optimum-value { background: #8ee5ba; }
+.hull-panel meter::-webkit-meter-suboptimum-value { background: #ffc975; }
+.hull-panel meter::-webkit-meter-even-less-good-value { background: #ff8069; }
+.hull-panel small { display: block; font-size: 10px; color: #adc6c7; }
+.hull-panel.critical { border-color: #ff8069; color: #ffb29e; }
+.hull-panel.protected { border-color: #92cfff; }
+.hull-panel.protected small { color: #92cfff; }
+@media (max-width: 700px) {
+  .hull-panel { width: 155px; max-width: 47vw; padding: 7px; margin-top: 12px; font-size: 10px; }
+  .hull-panel small { font-size: 9px; }
+}

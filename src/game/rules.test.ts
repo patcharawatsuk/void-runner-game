@@ -108,6 +108,9 @@ test('clearance removes closest inert debris once, preserving energy cores', (co
   core.position.set(0, 0, -5);
   const bounds = new THREE.Box3(new THREE.Vector3(-2, -2, -25), new THREE.Vector3(2, 2, 0));
   const position = new THREE.Vector3();
+  assert.equal(manager.targetIn(bounds, position), true);
+  assert.equal(position.z, -10);
+  assert.equal(rocks[0]!.visible, true);
   assert.equal(manager.clearOverlapping(bounds, position), true);
   assert.equal(position.z, -10);
   assert.equal(rocks[0]!.visible, false);
@@ -130,7 +133,10 @@ test('natural ice and comet nuclei collide and clear, but comet tails are harmle
   assert.equal(manager.update(0.1, 60, player).crashed, true);
   const hit = new THREE.Vector3();
   const wide = new THREE.Box3(new THREE.Vector3(-2, -2, -10), new THREE.Vector3(2, 2, 10));
-  assert.equal(manager.clearOverlapping(wide, hit), true);
+  const impact = { kind: 'asteroid' as 'asteroid' | 'ice' | 'comet', scale: 0 };
+  assert.equal(manager.clearOverlapping(wide, hit, impact), true);
+  assert.equal(impact.kind, 'ice');
+  assert.equal(impact.scale, ice.scale.x);
   assert.equal(ice.visible, false);
 
   manager.reset();
@@ -144,7 +150,9 @@ test('natural ice and comet nuclei collide and clear, but comet tails are harmle
   assert.equal(manager.update(0.01, 0, player).crashed, false);
   assert.equal(manager.clearOverlapping(tailOnly, hit), false);
   assert.equal(comet.visible, true);
-  assert.equal(manager.clearOverlapping(wide, hit), true);
+  assert.equal(manager.clearOverlapping(wide, hit, impact), true);
+  assert.equal(impact.kind, 'comet');
+  assert.equal(impact.scale, comet.scale.x);
   assert.equal(comet.visible, false);
   manager.dispose();
 });

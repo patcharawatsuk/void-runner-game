@@ -1,0 +1,12 @@
+.sound-controls { display: flex; align-items: center; gap: 14px; }
+.volume-control { display: grid; grid-template-columns: 90px 38px; align-items: center; gap: 2px 8px; color: #bdcfcf; font: 10px/1.4 'Courier New', monospace; }
+.volume-control > span { grid-column: 1 / -1; letter-spacing: 1px; }
+.volume-control input { width: 100%; min-height: 24px; margin: 0; accent-color: #c7ff5e; cursor: pointer; }
+.volume-control output { text-align: right; }
+.volume-control input:focus-visible { outline: 2px solid #c7ff5e; outline-offset: 3px; }
+@media (max-width: 700px) {
+  .sound-controls { gap: 7px; }
+  .volume-control { grid-template-columns: 60px 30px; gap: 0 4px; font-size: 9px; }
+  .volume-control > span { font-size: 8px; }
+}
+@media (max-width: 360px) { .brand-dot { display: none; } .brand { letter-spacing: 1px; } .sound-controls .sound-button { padding: 8px; } }
