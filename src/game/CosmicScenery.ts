@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { JOURNEY_ZONES, ZONE_SECONDS } from './journey';
+import { JOURNEY_ZONES, ZONE_SECONDS } from './journey.ts';
 
 const TAU = Math.PI * 2;
 const ZONE_NAMES = JOURNEY_ZONES.map(zone => zone.name);
@@ -179,7 +179,9 @@ export class CosmicScenery {
       this.activeZone = zoneIndex;
     }
     for (const spin of this.spins) {
-      if (spin.object.parent?.visible) spin.object.rotation.y = spin.initial + time * spin.speed;
+      let ancestor: THREE.Object3D | null = spin.object.parent;
+      while (ancestor?.visible) ancestor = ancestor.parent;
+      if (!ancestor) spin.object.rotation.y = spin.initial + time * spin.speed;
     }
   }
 
@@ -438,6 +440,10 @@ export class CosmicScenery {
         break;
       case 'OORT CLOUD': this.debris(zone, 240, true, true); break;
       case 'INTERSTELLAR MEDIUM': this.buildClouds(zone); break;
+      case 'EXOPLANETS': this.buildExoplanets(zone); break;
+      case 'GLOBULAR CLUSTER': this.buildGlobularCluster(zone); break;
+      case 'QUASAR': this.buildQuasar(zone); break;
+      case 'COSMIC WEB': this.buildCosmicWeb(zone); break;
       case 'STELLAR NURSERY': this.buildNursery(zone); break;
       case 'PROTOSTAR':
         this.nebula(zone, -26, 8, -185, 130, 85, 0.6, 0x6d506f, 0xa65a39, 57, 0.65);
@@ -754,6 +760,113 @@ export class CosmicScenery {
       galaxy.position.set(-18 + Math.cos(theta) * radius, 6 + Math.sin(theta) * radius * 0.65, -205 - this.random(0, 45));
       galaxy.rotation.z = theta;
     }
+  }
+
+  private buildExoplanets(zone: THREE.Group): void {
+    this.planet(zone, -15, 7, -155, 7, 3, 0xffc18a, 102);
+    this.glow(zone, -15, 7, -157, 47, 0xffaf72, 0.38);
+    const orbitMaterial = this.material(new THREE.LineBasicMaterial({ color: 0x8dacc9, transparent: true, opacity: 0.22, depthWrite: false, fog: false }));
+    for (let i = 0; i < 3; i++) {
+      const radius = 17 + i * 14;
+      const system = new THREE.Group();
+      system.position.set(-15, 7, -155);
+      system.rotation.x = 0.45 + i * 0.12;
+      zone.add(system);
+      const path = Array.from({ length: 96 }, (_, step) => {
+        const angle = step / 96 * TAU;
+        return new THREE.Vector3(Math.cos(angle) * radius, 0, Math.sin(angle) * radius);
+      });
+      const track = new THREE.LineLoop(this.geometry(new THREE.BufferGeometry().setFromPoints(path)), orbitMaterial);
+      track.name = 'exoplanet-orbit-track';
+      system.add(track);
+      const orbit = new THREE.Group();
+      orbit.name = 'exoplanet-orbit';
+      system.add(orbit);
+      this.planet(orbit, radius, 0, 0, [2.7, 4.4, 6.2][i]!, i === 2 ? 2 : 1, [0xbc7958, 0x9bb7b0, 0xb8a0d2][i]!, 103 + i);
+      this.spins.push({ object: orbit, initial: i * 2.1, speed: 0.2 / (1 + i) });
+    }
+  }
+
+  private buildGlobularCluster(zone: THREE.Group): void {
+    const count = 4200;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      // A truncated Plummer profile concentrates stars in a spherical core, not a galaxy disk.
+      const radius = 5.5 / Math.sqrt(Math.pow(this.random(0.0001, 0.98), -2 / 3) - 1);
+      const latitude = this.random(-1, 1);
+      const angle = this.random(0, TAU);
+      const equator = Math.sqrt(1 - latitude * latitude);
+      positions.set([radius * equator * Math.cos(angle), radius * latitude, radius * equator * Math.sin(angle)], i * 3);
+      const brightness = this.random(0.45, 1);
+      const blue = i % 19 === 0;
+      colors.set([brightness * (blue ? 0.65 : 1), brightness * 0.85, brightness * (blue ? 1 : 0.6)], i * 3);
+      sizes[i] = this.random(0.9, 2.8);
+    }
+    const stars = this.points(zone, positions, colors, sizes, 0.85);
+    stars.name = 'globular-stellar-sphere';
+    stars.position.set(-21, 8, -158);
+    this.glow(zone, -21, 8, -160, 48, 0xe9c99c, 0.3);
+  }
+
+  private buildQuasar(zone: THREE.Group): void {
+    const host = this.galaxy(zone, 1700, 37, 0.62, 2, 0.7);
+    host.name = 'quasar-host-galaxy';
+    host.position.set(18, 5, -190);
+    host.rotation.z = 0.35;
+    this.rings(zone, 18, 5, -164, 51, 0xffbd80, 0.95, 1.05, 0.42);
+    this.rings(zone, 18, 5, -163, 29, 0xe5eeff, 0.95, 1.05, 0.42);
+    const nucleus = this.planet(zone, 18, 5, -164, 3.2, 3, 0xe6efff, 112);
+    nucleus.name = 'quasar-luminous-nucleus';
+    this.glow(zone, 18, 5, -161, 67, 0xc0d9ff, 0.8);
+    this.beams(zone, 18, 5, -170, 22, 185, 0.42, 0x8bc6ff);
+    this.glow(zone, -15, 80, -175, 24, 0x85b9ed, 0.24);
+    this.glow(zone, 51, -70, -175, 24, 0x85b9ed, 0.24);
+  }
+
+  private buildCosmicWeb(zone: THREE.Group): void {
+    const nodes = [
+      [-90, 37, -235], [-40, 49, -213], [8, 32, -248], [65, 47, -220], [101, 9, -245],
+      [-71, -5, -202], [-16, -8, -232], [46, -9, -210],
+      [-95, -48, -241], [-41, -46, -219], [14, -49, -252], [76, -43, -226],
+    ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
+    const edges = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [1, 6], [2, 6], [3, 7], [4, 7], [5, 6], [6, 7], [5, 8], [6, 9], [6, 10], [7, 11], [8, 9], [9, 10], [10, 11]];
+    const perFilament = 160;
+    const perNode = 110;
+    const count = edges.length * perFilament + nodes.length * perNode;
+    const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    let cursor = 0;
+    for (const [from, to] of edges) {
+      const a = nodes[from!]!;
+      const b = nodes[to!]!;
+      for (let i = 0; i < perFilament; i++) {
+        const t = i / (perFilament - 1);
+        const bend = Math.sin(t * Math.PI);
+        positions.set([
+          THREE.MathUtils.lerp(a.x, b.x, t) + this.random(-1.8, 1.8),
+          THREE.MathUtils.lerp(a.y, b.y, t) + bend * 5 + this.random(-1.8, 1.8),
+          THREE.MathUtils.lerp(a.z, b.z, t) + bend * 9 + this.random(-2, 2),
+        ], cursor * 3);
+        colors.set([0.42, 0.58, 0.91], cursor * 3);
+        sizes[cursor++] = this.random(1.3, 2.8);
+      }
+    }
+    for (const node of nodes) {
+      for (let i = 0; i < perNode; i++) {
+        const radius = this.random(0, 5);
+        const angle = this.random(0, TAU);
+        const latitude = this.random(-1, 1);
+        const equator = Math.sqrt(1 - latitude * latitude);
+        positions.set([node.x + radius * Math.cos(angle) * equator, node.y + radius * latitude, node.z + radius * Math.sin(angle) * equator], cursor * 3);
+        colors.set([0.95, 0.76, 0.52], cursor * 3);
+        sizes[cursor++] = this.random(2, 3.6);
+      }
+    }
+    const web = this.points(zone, positions, colors, sizes, 0.8);
+    web.name = 'cosmic-web-filaments-and-nodes';
   }
 
   private buildDeepField(zone: THREE.Group): void {

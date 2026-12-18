@@ -1,0 +1,118 @@
+/* Keep readable text sizes after the compact HUD and mobile layout rules. */
+:root { --body-copy: 16px; --small-copy: 14px; }
+.hero-description, .briefing-item p { font-size: 18px; line-height: 1.8; }
+.briefing-item h2, .briefing-heading, .launch-caption, .eyebrow { font-size: var(--small-copy); line-height: 1.6; letter-spacing: .5px; }
+.briefing-grid { gap: 16px; }
+.briefing-item { min-width: 0; align-items: flex-start; }
+.primary-button, .secondary-button { font-size: 16px; letter-spacing: .6px; height: auto; min-height: 56px; padding-top: 12px; padding-bottom: 12px; }
+.micro-label, .best-unit { font-size: 14px; letter-spacing: .5px; line-height: 1.5; }
+.personal-best strong { font-size: 30px; }
+.player-panel { width: min(540px, 100%); }
+.player-panel h2 { font-size: 20px; line-height: 1.5; }
+.player-panel label, .player-panel input, .player-panel p, .result-cloud-status { font-size: var(--body-copy); line-height: 1.7; }
+.player-actions button, #close-leaderboard { font-size: 16px; line-height: 1.5; min-height: 48px; }
+#total-plays { font-size: 20px; line-height: 1.6; }
+.controls-guide, .controls-guide kbd { font-size: 16px; }
+.controls-guide summary { font-size: 18px; line-height: 1.6; }
+.controls-guide dl > div { grid-template-columns: 190px 1fr; }
+kbd, .launch-caption kbd, .key-group kbd, .read-fact kbd { font-size: 13px; line-height: 1.5; }
+.leaderboard-heading h2 { font-size: 26px; }
+#leaderboard p, #leaderboard table { font-size: 16px; line-height: 1.6; }
+#leaderboard td:nth-child(2) { min-width: 140px; }
+#leaderboard td:last-child { min-width: 170px; }
+#leaderboard th { white-space: nowrap; }
+.sound-button, .language-control, .language-control select, .volume-control { font-size: 14px; letter-spacing: 0; }
+.volume-control > span { font-size: 12px; }
+.top-status { font-size: 12px; letter-spacing: .5px; }
+.footer, .footer-center, .footer-right { font-size: 12px; letter-spacing: .4px; line-height: 1.6; }
+.footer { gap: 16px; height: auto; min-height: 60px; padding: 12px 0; flex-wrap: wrap; }
+.over-card p, .over-card .run-tip, .run-summary dt, .final-stats .micro-label,
+.pause-screen .over-card > p, .pause-screen .over-card .pause-note, .pause-screen .launch-caption { font-size: 16px; line-height: 1.7; }
+.reading-card small, .reading-card .micro-label { font-size: 14px; line-height: 1.7; }
+.reading-card h3 { font-size: 26px; }
+.over-card .reading-card p { font-size: 20px; }
+.run-summary dd, .final-stats strong { font-size: 24px; }
+.record-badge, .over-card .eyebrow { font-size: 14px; }
+.hud .micro-label, .hull-panel, .hull-panel small, .combo-panel small,
+.score-panel .multiplier, .flight-stats .micro-label, .flight-stats small { font-size: 12px; line-height: 1.5; letter-spacing: 0; }
+.combo-panel b { font-size: 18px; }
+.ability-panel .energy-heading, .ability-buttons button, .ability-panel p, .read-fact { font-size: 14px; line-height: 1.5; }
+.ability-panel small { font-size: 12px; line-height: 1.6; }
+.playing .zone-card h2, .playing .zone-card #zone-counter { font-size: 13px; letter-spacing: 0; line-height: 1.5; }
+.zone-card #route-note { font-size: 12px; }
+.stage-announcement, .pickup-toast { font-size: 14px; line-height: 1.5; letter-spacing: 0; }
+.field-status, .horizon-status, .visitor-warning, .visitor-warning small { font-size: 14px; line-height: 1.5; }
+.hud { display: grid; grid-template-columns: minmax(0, 240px) 1fr; grid-template-rows: max-content max-content 1fr; row-gap: 12px; }
+.score-panel { grid-column: 1; grid-row: 1; }
+.combo-panel { position: static; grid-column: 1; grid-row: 2; align-self: start; }
+.pause-button { top: 95px; }
+@media (max-width: 700px) {
+  .hud { grid-template-columns: minmax(0, 150px) 1fr; }
+  .flight-stats > div:first-child { display: none; }
+  .pause-button { top: 145px; }
+  .read-fact kbd { display: none; }
+  .playing .zone-card h2, .playing .zone-card #zone-counter { display: none; }
+  .playing .zone-card .read-fact { margin: 0; }
+}
+@media (max-height: 620px) {
+  .pause-button { top: 90px; }
+}
+@media (max-height: 620px) and (max-width: 700px) {
+  .combo-panel { position: absolute; top: 145px; right: 0; left: auto; }
+  .playing .ability-panel ~ .zone-card { bottom: 140px; }
+  .ability-panel p { display: none; }
+}
+#leaderboard { width: min(1080px, 94vw); padding: clamp(18px, 3vw, 36px); }
+.leaderboard-heading h2 { font-size: clamp(28px, 3.5vw, 42px); line-height: 1.3; letter-spacing: -.5px; }
+.leaderboard-highlights { list-style: none; padding: 0; margin: 24px 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.leaderboard-highlights li { min-width: 0; padding: 22px; border: 1px solid #3d596b; border-top: 3px solid #8bbbd4; border-radius: 8px; background: linear-gradient(145deg, #173044, #091621); }
+.leaderboard-highlights li:first-child { border-top-color: var(--lime); background: linear-gradient(145deg, #223a2b, #091621); }
+.highlight-rank { display: block; font: 600 18px/1.5 'Courier New', monospace; color: #b4d2e5; }
+.leaderboard-highlights li:first-child .highlight-rank { color: var(--lime); }
+.leaderboard-highlights h3 { font: 650 24px/1.5 system-ui, sans-serif; margin: 14px 0 2px; overflow-wrap: anywhere; }
+.highlight-country { font-size: 14px; color: #b6cbd5; }
+.leaderboard-highlights strong { display: block; margin-top: 18px; font: 700 clamp(28px, 3vw, 38px)/1.4 system-ui, sans-serif; color: #ecffd5; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.highlight-unit { font: 13px/1.5 system-ui, sans-serif; color: #b6cbd5; }
+#leaderboard td:nth-child(1) { font-size: 18px; color: var(--lime); font-weight: 700; }
+#leaderboard td:nth-child(2), #leaderboard td:nth-child(3) { font-size: 18px; font-weight: 600; }
+#leaderboard td:nth-child(3) { font-variant-numeric: tabular-nums; color: #ecffd5; }
+@media (max-width: 700px) {
+  .leaderboard-highlights { grid-template-columns: 1fr; gap: 10px; }
+  .leaderboard-highlights li { padding: 16px; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 12px; }
+  .highlight-rank { grid-column: 1; grid-row: 1 / 5; }
+  .leaderboard-highlights h3 { margin: 0; font-size: 22px; }
+  .highlight-country, .leaderboard-highlights strong, .highlight-unit { grid-column: 2; }
+  .leaderboard-highlights strong { margin-top: 8px; font-size: 30px; }
+}
+@media (max-width: 1100px) {
+  .briefing-grid { grid-template-columns: 1fr; gap: 0; }
+  .briefing-item { padding: 18px 0!important; border-left: 0; border-bottom: 1px solid var(--line); }
+  .briefing-item:last-child { border-bottom: 0; }
+  .directive-symbol, .ring-symbol, .asteroid-symbol { display: none; }
+}
+@media (max-width: 700px) {
+  .hero-description { max-width: none; }
+  .hero-description, .briefing-item p { font-size: 16px; }
+  .briefing-item h2, .briefing-heading, .launch-caption, .eyebrow { font-size: 14px; }
+  .controls-guide dl > div { grid-template-columns: 1fr; }
+  .language-control select { max-width: 100px; font-size: 14px; }
+  .topbar .brand { font-size: 11px; gap: 4px; }
+  .topbar .brand-dot { display: none; }
+  .topbar .sound-controls { gap: 4px; }
+  .volume-control > span { font-size: 12px; }
+  .reading-card h3 { font-size: 24px; }
+  .pause-actions button { width: min(260px, 100%); }
+  .leaderboard-heading { flex-wrap: wrap; }
+  .leaderboard-heading h2 { font-size: 28px; }
+  .hud .micro-label, .flight-stats .micro-label { font-size: 12px; }
+  .flight-stats strong { font-size: 16px; }
+  .combo-panel b { font-size: 16px; }
+  .ability-panel { width: min(290px, 90vw); }
+  .ability-panel p { font-size: 13px; }
+  .stage-announcement { font-size: 13px; }
+  .field-status, .horizon-status, .visitor-warning, .visitor-warning small { font-size: 12px; }
+  .playing .ability-panel ~ .zone-card { bottom: 195px; }
+}
+@media (max-height: 620px) and (max-width: 700px) {
+  .playing .ability-panel ~ .zone-card { bottom: 140px; }
+}

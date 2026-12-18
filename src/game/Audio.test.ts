@@ -23,6 +23,11 @@ class FakeNode {
   gain = new FakeParam();
   frequency = new FakeParam();
   Q = new FakeParam();
+  threshold = new FakeParam();
+  knee = new FakeParam();
+  ratio = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
   type = '';
   buffer: unknown = null;
   connections: FakeNode[] = [];
@@ -45,6 +50,7 @@ class FakeContext {
   sources: FakeNode[] = [];
   closed = false;
   createGain() { return this.node(); }
+  createDynamicsCompressor() { return this.node(); }
   createBiquadFilter() { return this.node(); }
   createOscillator() { const node = this.node(); this.sources.push(node); return node; }
   createBufferSource() { return this.createOscillator(); }
@@ -82,21 +88,26 @@ function setup(t: TestContext, stored?: string) {
   return { values, storage, contexts };
 }
 
-test('default and persisted volume scale the original master gain', async t => {
+test('boosted output retains volume preferences and routes mixed audio through compression', async t => {
   const { values, contexts } = setup(t);
   const audio = new Audio();
   assert.equal(audio.volume, 1);
   await audio.unlock();
-  assert.equal(contexts[0].nodes[0].gain.value, 0.25);
+  assert.equal(contexts[0].nodes[0].gain.value, 0.65);
+  const compressor = contexts[0].nodes[1];
+  assert.deepEqual(contexts[0].nodes[0].connections, [compressor]);
+  assert.deepEqual(compressor.connections, [contexts[0].destination]);
+  assert.ok(compressor.ratio.value >= 10);
   audio.setVolume(0.4);
   assert.equal(audio.volume, 0.4);
-  assert.equal(contexts[0].nodes[0].gain.value, 0.1);
+  assert.equal(contexts[0].nodes[0].gain.value, 0.26);
   assert.equal(values.get('voidrunner.volume'), '0.4');
   const restored = new Audio();
   assert.equal(restored.volume, 0.4);
   await restored.unlock();
-  assert.equal(contexts[1].nodes[0].gain.value, 0.1);
+  assert.equal(contexts[1].nodes[0].gain.value, 0.26);
   audio.dispose();
+  assert.equal(compressor.disconnected, true);
   restored.dispose();
 });
 
@@ -134,7 +145,7 @@ test('mute before unlock and volume changes while muted preserve chosen volume',
   assert.equal(audio.volume, 0.3);
   assert.equal(audio.muted, true);
   assert.equal(audio.toggle(), false);
-  assert.equal(master.gain.value, 0.075);
+  assert.equal(master.gain.value, 0.195);
   audio.toggle();
   audio.toggle();
   assert.equal(audio.volume, 0.3);
@@ -170,7 +181,7 @@ test('crash layers thump, filtered crunch and resonances, stops thrust, and clea
   await audio.unlock();
   const context = contexts[0];
   audio.thrust(true);
-  const engineGain = context.nodes[1];
+  const engineGain = context.nodes[2];
   assert.equal(engineGain.gain.value, 0.12);
   const firstEffect = context.nodes.length;
   audio.crash();
@@ -213,7 +224,7 @@ test('material shatters are distinct, preserve thrust, and every effect has boun
     play();
     const sources = context.sources.slice(firstSource);
     signatures.push(JSON.stringify(sources.map(source => [source.frequency.events, source.stops])));
-    assert.equal(context.nodes[1].gain.value, 0.12);
+    assert.equal(context.nodes[2].gain.value, 0.12);
     for (const source of sources) {
       assert.ok(source.stops[0] > context.currentTime && source.stops[0] <= context.currentTime + 0.8);
       source.end();
@@ -240,8 +251,8 @@ test('firing plays a short pulse through master volume without stopping thrust a
     audio.fire();
     const sources = context.sources.slice(firstSource);
     assert.ok(sources.length > 0);
-    assert.equal(master.gain.value, muted ? 0 : 0.1);
-    assert.equal(context.nodes[1].gain.value, 0.12);
+    assert.equal(master.gain.value, muted ? 0 : 0.26);
+    assert.equal(context.nodes[2].gain.value, 0.12);
     for (const source of sources) {
       assert.equal(source.started, context.currentTime);
       assert.ok(source.stops[0] > context.currentTime && source.stops[0] <= context.currentTime + 0.2);
@@ -272,6 +283,6 @@ test('dispose stops active effects, disconnects all nodes, and permits safe reus
   assert.ok(context.sources.every(source => source.stops.at(-1) === 0));
   assert.ok(context.sources.every(source => source.onended === null));
   await audio.unlock();
-  assert.equal(contexts[1].nodes[0].gain.value, 0.1);
+  assert.equal(contexts[1].nodes[0].gain.value, 0.26);
   audio.dispose();
 });

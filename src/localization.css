@@ -1,0 +1,49 @@
+.language-control { display: flex; align-items: center; gap: 8px; color: #d5e4ed; font-size: 12px; }
+.language-control select { min-height: 44px; padding: 6px 10px; color: #e9f6ff; background: #102330; border: 1px solid #638da5; border-radius: 4px; font: inherit; }
+.language-control select:focus-visible, .controls-guide summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.topbar .language-control > span { display: none; }
+.controls-guide { pointer-events: auto; text-align: left; color: #e0edf5; font-size: 13px; }
+.controls-guide summary { cursor: pointer; padding: 12px; min-height: 44px; background: #102330; border: 1px solid #638da5; border-radius: 4px; }
+.controls-guide [data-controls-content] { background: #0b1b29; border: 1px solid #638da5; padding: 12px; border-radius: 4px; }
+.controls-guide dl { margin: 0; }
+.controls-guide dl > div { display: grid; grid-template-columns: 155px 1fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid #29404f; }
+.controls-guide dl > div:last-child { border: 0; }
+.controls-guide dt, .controls-guide dd { margin: 0; line-height: 1.65; }
+.controls-guide kbd { font: 12px/1.6 system-ui, sans-serif; color: #c7ff5e; }
+.briefing > .controls-guide { position: relative; width: max-content; max-width: 100%; margin-bottom: 12px; }
+.briefing > .controls-guide [data-controls-content] { position: absolute; bottom: 100%; left: 0; width: min(600px, 88vw); max-height: min(450px, 60svh); overflow-y: auto; z-index: 4; box-shadow: 0 0 30px #0009; }
+.pause-tools { width: min(648px, 100%); display: flex; align-items: start; justify-content: space-between; gap: 16px; }
+.pause-tools .controls-guide { flex: 1; }
+.pause-tools .controls-guide dl > div { grid-template-columns: 1fr; gap: 4px; }
+.pause-screen { align-content: start; }
+.stage-announcement { position: fixed; bottom: 10px; left: 5%; max-width: 90%; padding: 6px 12px; border-left: 2px solid var(--lime); background: #091822e8; color: #d9f3ff; font: 500 13px/1.6 system-ui, sans-serif; letter-spacing: .3px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stage-announcement.arriving { animation: region-arrival .35s ease-out; }
+@keyframes region-arrival { from { transform: translateY(6px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+.playing .footer { display: none; }
+html[lang="th"] h1 { font-size: clamp(54px, 6.8vw, 100px); line-height: 1.2; letter-spacing: -2px; }
+html[lang="th"] .micro-label, html[lang="th"] .sound-button, html[lang="th"] .zone-card h2, html[lang="th"] .combo-panel b { font-family: system-ui, sans-serif; letter-spacing: 0; }
+@media (max-width: 1100px) { .top-status { display: none; } }
+@media (max-width: 700px) {
+  #app:not(.playing) { height: auto; min-height: 100svh; }
+  .menu-screen { position: relative; inset: auto; margin: 0 6%; padding: 130px 0 30px; }
+  .hero-copy { position: relative; top: auto; }
+  .briefing { position: relative; bottom: auto; margin-top: 32px; }
+  #app:not(.playing) .footer { position: relative; inset: auto; margin: 0 6%; }
+  .topbar { height: 100px; align-items: start; padding-top: 12px; }
+  .topbar .brand { margin-top: 8px; font-size: 12px; letter-spacing: 1px; }
+  .topbar .volume-control { position: absolute; right: 0; bottom: 4px; grid-template-columns: 70px 30px; }
+  .topbar .volume-control > span { display: none; }
+  .topbar .sound-controls { gap: 6px; }
+  #game-over { top: 100px; }
+  .language-control select { max-width: 90px; padding: 6px; font-size: 12px; }
+  .controls-guide dl > div { grid-template-columns: 1fr; gap: 4px; }
+  .stage-announcement { bottom: 8px; font-size: 11px; padding: 4px 8px; }
+  html[lang="th"] h1 { font-size: clamp(48px, 13vw, 72px); }
+  .pause-tools { flex-direction: column; }
+  .pause-tools .controls-guide { width: 100%; }
+  .briefing-item { padding: 12px 0!important; }
+}
+@media (max-height: 1000px) and (min-width: 701px) {
+  .playing .zone-card #zone-detail, .playing .zone-card #route-note { display: none!important; }
+}
+@media (prefers-reduced-motion: reduce) { .stage-announcement.arriving { animation: none; } }

@@ -4,12 +4,13 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1",
+    "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 127.0.0.1",
+    "preview": "vite preview",
     "test": "node --experimental-strip-types --test src/game/*.test.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.89.0",
     "three": "^0.182.0"
   },
   "devDependencies": {

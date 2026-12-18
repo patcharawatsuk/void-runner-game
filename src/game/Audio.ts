@@ -2,6 +2,7 @@ export class Audio {
   muted = false;
   private context: AudioContext | null = null;
   private master: GainNode | null = null;
+  private compressor: DynamicsCompressorNode | null = null;
   private engineGain: GainNode | null = null;
   private engine: OscillatorNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
@@ -18,7 +19,7 @@ export class Audio {
     }
   }
 
-  /** User volume in [0, 1], independent of mute; 1 retains the original 0.25 gain. */
+  /** User volume in [0, 1], independent of mute. */
   get volume(): number {
     return this.masterVolume;
   }
@@ -37,7 +38,7 @@ export class Audio {
 
   private updateMaster(): void {
     if (this.master && this.context) {
-      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.25 * this.masterVolume, this.context.currentTime, 0.03);
+      this.master.gain.setTargetAtTime(this.muted ? 0 : 0.65 * this.masterVolume, this.context.currentTime, 0.03);
     }
   }
 
@@ -46,8 +47,14 @@ export class Audio {
       if (!this.context) {
         this.context = new AudioContext();
         this.master = this.context.createGain();
-        this.master.gain.value = this.muted ? 0 : 0.25 * this.masterVolume;
-        this.master.connect(this.context.destination);
+        this.master.gain.value = this.muted ? 0 : 0.65 * this.masterVolume;
+        const compressor = this.compressor = this.context.createDynamicsCompressor();
+        compressor.threshold.value = -8;
+        compressor.knee.value = 6;
+        compressor.ratio.value = 12;
+        compressor.attack.value = 0.003;
+        compressor.release.value = 0.15;
+        this.master.connect(compressor).connect(this.context.destination);
         this.engineGain = this.context.createGain();
         this.engineGain.gain.value = 0;
         const filter = this.engineFilter = this.context.createBiquadFilter();
@@ -204,6 +211,8 @@ export class Audio {
     this.engineFilter?.disconnect();
     this.engineGain?.disconnect();
     this.master?.disconnect();
+    this.compressor?.disconnect();
+    this.compressor = null;
     if (this.context) void this.context.close().catch(() => undefined);
     this.context = null;
     this.master = null;

@@ -15,6 +15,7 @@
         <a class="brand" href="./" aria-label="Voidrunner home"><span class="brand-mark">V<span></span></span> VOIDRUNNER<span class="brand-dot">®</span></a>
         <div class="top-status"><span class="status-dot"></span> FLIGHT SYSTEMS ONLINE <span class="divider">/</span> SECTOR 07</div>
         <div class="sound-controls">
+          <label class="language-control"><span data-language-label>ภาษา / Language</span><select id="language" data-language-select aria-label="ภาษา / Language"><option value="th">ไทย</option><option value="en">English</option></select></label>
           <button id="mute" class="sound-button" aria-label="Mute sound" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span id="sound-label">SOUND ON</span></button>
           <label class="volume-control" for="volume"><span>VOLUME</span><input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="ความดังเสียง" /><output id="volume-value" for="volume">100%</output></label>
         </div>
@@ -26,10 +27,18 @@
           <p class="hero-description">From the pale blue dot to Andromeda.<br />Explore the cosmos. Chase the light. Go further.</p>
           <button id="launch" class="primary-button"><span class="launch-icon">↗</span> LAUNCH <span class="button-arrow">→</span></button>
           <div class="launch-caption"><kbd>ENTER</kbd> TO INITIATE FLIGHT</div>
+          <section id="player-panel" class="player-panel" aria-labelledby="player-title">
+            <h2 id="player-title"></h2>
+            <label><span id="name-label"></span><input id="player-name" type="text" autocomplete="nickname" required maxlength="24" /></label>
+            <p id="country-hint"></p><p id="cloud-status" role="status"></p>
+            <strong id="total-plays"></strong>
+            <div class="player-actions"><button id="show-leaderboard" type="button"></button><button id="retry-save" type="button" hidden></button><button id="discard-result" type="button" hidden></button></div>
+          </section>
           <div class="personal-best"><span class="record-icon">♧</span><div><span class="micro-label">PERSONAL BEST · FLIGHT V2</span><strong id="menu-best">000000</strong></div><span class="best-unit">PTS</span></div>
         </div>
         <div class="ship-display" aria-hidden="true"><div class="target-corner top-left"></div><div class="target-corner bottom-right"></div><div class="ship-label"><span class="status-dot"></span> INTERCEPTOR / VX–01<small>LIGHT CLASS · DEEP SPACE READY</small></div><div class="ship-coordinate">X 07.382<br />Y 24.091<br />Z ∞</div><div class="orbit-label">ENGINE OUTPUT <span>100%</span><i></i></div></div>
         <div class="briefing">
+          <details class="controls-guide"><summary data-controls-title>วิธีควบคุม</summary><div data-controls-content></div></details>
           <div class="briefing-heading"><span>FLIGHT BRIEFING</span><span>03 DIRECTIVES <span class="lime">↙</span></span></div>
           <div class="briefing-grid">
             <div class="briefing-item"><span class="directive-number">01</span><div><h2>TAKE CONTROL</h2><p><span class="key-group"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span> or arrows · Move mouse to steer (no click)<span class="touch-hint"> · Drag on touch</span></p></div><span class="directive-symbol">⌘</span></div>
@@ -39,11 +48,12 @@
         </div>
       </main>
       <section id="hud" class="hud" hidden aria-label="Flight telemetry">
+        <div id="stage-announcement" class="stage-announcement" role="status" aria-live="polite" aria-atomic="true" hidden></div>
         <div class="score-panel"><span class="micro-label">MISSION SCORE</span><strong id="score">000000</strong><span id="multiplier" class="multiplier">×1 MULTIPLIER</span><div id="hull-panel" class="hull-panel"><label for="hull-meter">HULL · ความคงทน <b id="hull-value">100/100</b></label><meter id="hull-meter" min="0" max="100" low="40" high="70" optimum="100" value="100" aria-label="ความคงทนของยาน"></meter><small id="hull-status" role="status">กระสุน −20 · ชน −40 · ไม่ฟื้นเอง</small></div></div>
         <div class="flight-stats"><div><span class="micro-label">BEST SCORE</span><strong id="hud-best">000000</strong></div><div><span class="micro-label">WARP VELOCITY</span><strong><span id="speed">0.000054</span><small> LY/S</small></strong></div><div><span class="micro-label">JOURNEY DISTANCE</span><strong><span id="distance">0.000000</span><small> LY</small></strong><span id="distance-au" class="micro-label">0.00 AU</span></div></div>
         <button id="pause-button" class="sound-button pause-button" aria-label="Pause game">Ⅱ PAUSE <kbd>ESC</kbd></button>
         <div class="ability-panel"><div class="energy-heading"><span>WARP ENERGY</span><strong id="energy-value">0/100</strong></div><meter id="energy-meter" min="0" max="100" value="0" aria-label="Warp energy"></meter><div class="ability-buttons"><button id="spawn-button" type="button" aria-label="กดค้างเพื่อยิง หรือกด Space ค้าง">HOLD FIRE</button><button id="warp-button" type="button" aria-disabled="true">WARP · ENERGY 0/50</button></div><p id="ability-status" role="status">คลิกขวา / WARP · ต้องใช้ 50 Energy (2 คอร์)</p><small>WARP 3s / 2.5× · COST 50 ENERGY<br />ENERGY CORE +25 · HOLD SPACE / FIRE TO FIRE</small></div>
-        <aside class="zone-card"><span id="zone-counter" class="micro-label">COSMIC ATLAS / 01 OF 24</span><h2 id="zone-name">SOL SYSTEM</h2><p id="zone-subtitle">ระบบสุริยะ · โลกและเพื่อนบ้าน</p><p id="zone-detail">A pale blue world beneath a thin atmosphere.</p><progress id="zone-progress" max="1" value="0" aria-label="Progress through current region"></progress><small id="route-note">CINEMATIC ROUTE · NOT TO SCALE</small><button id="read-fact" class="read-fact" type="button">พักเกมเพื่ออ่านเรื่องนี้ <kbd>ESC</kbd></button></aside>
+        <aside class="zone-card"><span id="zone-counter" class="micro-label">COSMIC ATLAS</span><h2 id="zone-name">SOL SYSTEM</h2><p id="zone-subtitle">ระบบสุริยะ · โลกและเพื่อนบ้าน</p><p id="zone-detail">A pale blue world beneath a thin atmosphere.</p><progress id="zone-progress" max="1" value="0" aria-label="Progress through current region"></progress><small id="route-note">CINEMATIC ROUTE · NOT TO SCALE</small><button id="read-fact" class="read-fact" type="button">พักเกมเพื่ออ่านเรื่องนี้ <kbd>ESC</kbd></button></aside>
         <div id="combo-panel" class="combo-panel"><span class="micro-label">SKILL CHAIN · 5s</span><b id="combo-count">BUILD A CHAIN</b><progress id="combo-time" max="1" value="0" aria-label="เวลาต่อคอมโบที่เหลือ"></progress><small>คอร์ · เคลียร์ · หลบเฉียด</small></div>
         <div class="encounter-notices">
           <div id="field-status" class="field-status" role="status" hidden></div>
@@ -53,11 +63,20 @@
         <div id="aim-reticle" class="flight-crosshair" aria-hidden="true" hidden><span></span></div><div id="pickup-toast" class="pickup-toast">ENERGY CAPTURED +100</div><div class="flight-bottom"><span><i class="status-dot"></i> LIVE FLIGHT</span><span>HULL 0 = FLIGHT OVER · COLLECT ENERGY</span><span id="sector">SECTOR 07</span></div>
       </section>
       <section id="game-over" class="screen game-over-screen" hidden aria-labelledby="over-title">
+        <div class="result-cloud"><p id="result-cloud-status" class="result-cloud-status" role="status"></p><div class="player-actions"><button id="result-retry-save" type="button" hidden></button><button id="result-discard" type="button" hidden></button></div></div>
         <div class="over-card"><div class="eyebrow"><span class="tiny-cross">✦</span> FLIGHT RECORDER / SCORE V2</div><h2 id="over-title">END OF<br /><span>TRANSMISSION.</span></h2><p id="final-cause"></p><div id="new-record" class="record-badge" hidden>NEW PERSONAL BEST ↗</div><div class="final-stats"><div><span class="micro-label">FINAL SCORE</span><strong id="final-score">000000</strong></div><div><span class="micro-label">DISTANCE</span><strong id="final-distance">0.00 LY</strong></div><div><span class="micro-label">BEST SCORE · V2</span><strong id="final-best">000000</strong></div></div><dl class="run-summary"><div><dt>เวลารอด</dt><dd id="final-time">0s</dd></div><div><dt>Combo สูงสุด</dt><dd id="final-combo">0</dd></div><div><dt>เป้าหมายที่เคลียร์</dt><dd id="final-cleared">0</dd></div><div><dt>Perfect / Fields</dt><dd id="final-fields">0/0</dd></div><div><dt>หลบเฉียด</dt><dd id="final-near-misses">0</dd></div><div><dt>โบนัส Combo</dt><dd id="final-bonus">0</dd></div></dl><p id="final-tip" class="run-tip"></p><button id="retry" class="primary-button">RETRY FLIGHT <span class="button-arrow">↗</span></button><div class="launch-caption"><kbd>SPACE</kbd> OR <kbd>ENTER</kbd> TO REDEPLOY</div></div>
       </section>
       <section id="pause-screen" class="screen game-over-screen pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="pause-tools"><label class="language-control"><span data-language-label>ภาษา / Language</span><select id="pause-language" data-language-select aria-label="ภาษา / Language"><option value="th">ไทย</option><option value="en">English</option></select></label><details class="controls-guide"><summary data-controls-title>วิธีควบคุม</summary><div data-controls-content></div></details></div>
         <div class="over-card"><div class="eyebrow">NAVIGATION ON HOLD</div><h2 id="pause-title">FLIGHT<br /><span>PAUSED.</span></h2><p>หยุดเวลาไว้แล้ว · อ่านได้โดยไม่ต้องหลบสิ่งกีดขวาง</p><article class="reading-card" aria-label="ความรู้เกี่ยวกับบริเวณปัจจุบัน"><span id="reading-region" class="micro-label"></span><h3 id="reading-title"></h3><p id="reading-fact"></p><small>ภาพและเส้นทางเป็นการจำลองเชิงศิลป์ ไม่ใช่มาตราส่วนจริง</small></article><div class="pause-actions"><button id="continue" class="primary-button">CONTINUE <span class="button-arrow">→</span></button><button id="exit-flight" class="secondary-button">EXIT TO MENU</button></div><p class="pause-note">ออกเพื่อจบรอบปัจจุบันและกลับหน้าเริ่มต้น · เก็บคะแนนสูงสุดไว้</p><div class="launch-caption"><kbd>ESC</kbd> TO CONTINUE</div></div>
       </section>
+      <dialog id="leaderboard" aria-labelledby="leaderboard-title">
+        <div class="leaderboard-heading"><h2 id="leaderboard-title"></h2><button id="close-leaderboard" type="button" autofocus></button></div>
+        <p id="leaderboard-note"></p><p id="leaderboard-status" role="status"></p>
+        <ol id="leaderboard-highlights" class="leaderboard-highlights" hidden></ol>
+        <div class="leaderboard-scroll"><table><thead><tr><th scope="col"></th><th scope="col"></th><th scope="col"></th><th scope="col"></th><th scope="col"></th></tr></thead><tbody id="leaderboard-rows"></tbody></table></div>
+        <div class="player-actions"><button id="leaderboard-prev" type="button"></button><button id="leaderboard-next" type="button"></button><button id="leaderboard-refresh" type="button"></button></div>
+      </dialog>
       <div id="flash" class="impact-flash"></div>
       <footer class="footer"><span>DEEP SPACE DIVISION <span class="footer-slash">/</span> EST. 2086</span><span class="footer-center">NO DESTINATION. JUST DISTANCE.</span><span class="footer-right"><span class="status-dot"></span> ALL SYSTEMS NOMINAL</span></footer>
       <div id="error" class="error" role="alert" hidden></div>

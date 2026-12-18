@@ -14,7 +14,7 @@ import { FLIGHT_SCORE_KEY, multiplierFor, readBest, speedAtTime } from './rules'
 import { SkillCombo, COMBO_SECONDS } from './SkillCombo';
 import { EncounterDirector } from './EncounterDirector';
 import { CosmicScenery } from './CosmicScenery';
-import { formatLightYears, formatWarpSpeed, journeyAt, LY_IN_AU, JOURNEY_ZONES, JOURNEY_ROUTE_NOTE } from './journey';
+import { formatLightYears, formatWarpSpeed, journeyAt, LY_IN_AU, JOURNEY_ZONES } from './journey';
 import { Exploration, WARP_FACTOR } from './Exploration';
 import { ExplorationEffects } from './ExplorationEffects';
 import { ObjectSpawner } from './ObjectSpawner';
@@ -22,7 +22,11 @@ import { AlienRaiders } from './AlienRaiders';
 import { HullIntegrity } from './HullIntegrity';
 import { HorizonTransit } from './HorizonTransit';
 import { HorizonEffects } from './HorizonEffects';
-import { ZONE_SECONDS } from './journey';
+import { ZONE_SECONDS, localizedJourneyZone, localizedRouteNote } from './journey';
+import { applyLanguage, readLanguage, saveLanguage, localizeStatus, type Language } from './Localization';
+import { StageAnnouncement } from './StageAnnouncement';
+import { CloudScores, type RunTicket } from './CloudScores';
+import { LeaderboardPanel } from './LeaderboardPanel';
 
 export type GameState = 'MENU' | 'PLAYING' | 'PAUSED' | 'GAME_OVER';
 
@@ -33,6 +37,15 @@ function element<T extends HTMLElement = HTMLElement>(id: string): T {
 }
 
 export class Game {
+  private readonly cloud = new CloudScores();
+  private readonly leaderboard = new LeaderboardPanel(this.cloud);
+  private runTicket: RunTicket | null = null;
+  private launching = false;
+  private guestBest = 0;
+  private language: Language = 'th';
+  private readonly announcement = new StageAnnouncement();
+  private abilityMessage: [string, string] = ['คลิกขวา / WARP · ต้องใช้ 50 พลังงาน (2 คอร์)', 'Right click / WARP · Costs 50 energy (2 cores)'];
+  private toastMessage: [string, string] = ['', ''];
   private state: GameState = 'MENU';
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(52, 1, 0.1, 400);
@@ -63,6 +76,7 @@ export class Game {
   private cleared = 0;
   private nearMisses = 0;
   private lastDamage = 'สิ่งกีดขวาง';
+  private lastDamageAmount = 0;
   private hitFeedback = 0;
   private importantToast = 0;
   private firePointer: number | null = null;
@@ -143,13 +157,94 @@ export class Game {
     this.spawner = new ObjectSpawner(this.scene);
     this.visitors = new AlienRaiders(this.scene);
     this.horizonEffects = new HorizonEffects(this.scene, this.reducedMotion);
-    try { this.best = readBest(window.localStorage, FLIGHT_SCORE_KEY); } catch { this.best = 0; }
+    try { this.guestBest = readBest(window.localStorage, FLIGHT_SCORE_KEY); } catch { this.guestBest = 0; }
+    this.best = this.guestBest;
+    this.cloud.subscribe(() => this.refreshBest());
     element('menu-best').textContent = this.formatScore(this.best);
     this.ui.best.textContent = this.formatScore(this.best);
     this.bindEvents();
-    this.updateSoundControls();
+    try { this.language = readLanguage(window.localStorage, navigator.language); }
+    catch { this.language = readLanguage(null, navigator.language); }
+    this.changeLanguage(this.language);
     this.resize();
     this.frameId = requestAnimationFrame(this.frame);
+  }
+
+  private refreshBest(): void {
+    this.best = this.cloud.client ? this.cloud.best : this.guestBest;
+    const waiting = this.cloud.status === 'loading' || this.cloud.busy || this.cloud.hasPending;
+    element<HTMLButtonElement>('launch').disabled = waiting;
+    element<HTMLButtonElement>('retry').disabled = waiting;
+    for (const id of ['menu-best', 'hud-best', 'final-best']) element(id).textContent = this.formatScore(this.best);
+    const label = document.querySelector('.personal-best .micro-label');
+    if (label) label.textContent = this.cloud.client
+      ? this.text('คะแนนสูงสุดออนไลน์ของผู้เล่นนี้ · V2', 'THIS PLAYER’S ONLINE BEST · V2')
+      : this.text('คะแนนในเครื่อง · V2', 'LOCAL BEST · V2');
+  }
+
+  private saveRun(): void {
+    const ticket = this.runTicket;
+    this.runTicket = null;
+    if (ticket) void this.cloud.finishRun(ticket, this.score, this.activeSeconds);
+    else if (!this.cloud.client) {
+      this.guestBest = Math.max(this.guestBest, Math.floor(this.score));
+      try { localStorage.setItem(FLIGHT_SCORE_KEY, String(this.guestBest)); } catch { /* Keep guest best in memory. */ }
+    }
+    this.refreshBest();
+  }
+
+  private text(th: string, en: string): string { return this.language === 'th' ? th : en; }
+
+  private setAbility(th: string, en: string): void {
+    this.abilityMessage = [th, en];
+    this.ui.abilityStatus.textContent = this.text(th, en);
+  }
+
+  private changeLanguage(language: Language): void {
+    this.language = language;
+    try { saveLanguage(window.localStorage, language); } catch { /* Storage may be disabled. */ }
+    this.keys.clear();
+    this.releaseFire();
+    applyLanguage(language);
+    this.leaderboard.setLanguage(language);
+    this.refreshBest();
+    this.updateSoundControls();
+    this.updateHud(speedAtTime(this.elapsed));
+    this.ui.abilityStatus.textContent = this.text(...this.abilityMessage);
+    this.ui.toast.textContent = this.text(...this.toastMessage);
+    this.updateReading();
+    this.updateSummary();
+    this.renderAnnouncement();
+  }
+
+  private updateReading(): void {
+    const region = journeyAt(this.routeTime);
+    const zone = localizedJourneyZone(region.zone, this.language);
+    element('reading-region').textContent = `${this.text('ความรู้ระหว่างทาง', 'COSMIC ATLAS')} · ${region.index + 1}/${JOURNEY_ZONES.length} · ${zone.name}`;
+    element('reading-title').textContent = zone.subtitle;
+    element('reading-fact').textContent = zone.detail;
+    if (this.horizon.phase === 'STORM' || this.horizon.phase === 'EXIT') {
+      element('reading-title').textContent = this.text('ขอบฟ้าเหตุการณ์และหลุมขาว', 'Event horizons and white holes');
+      element('reading-fact').textContent = this.text('ขอบฟ้าเหตุการณ์คือขอบเขตที่แสงไม่สามารถหนีออกจากหลุมดำได้ หลุมขาวยังเป็นแนวคิดทางทฤษฎีที่ไม่พบหลักฐานยืนยัน ฉากพายุ สายฟ้า และการเดินทางเชื่อมหลุมดำกับหลุมขาวในเกมเป็นจินตนาการไซไฟ', 'An event horizon is the boundary beyond which light cannot escape a black hole. White holes remain theoretical, with no confirmed observations. The storm, lightning and travel between black and white holes in this game are science fiction.');
+    }
+  }
+
+  private updateSummary(): void {
+    element('final-time').textContent = `${this.activeSeconds.toFixed(1)} ${this.text('วินาที', 's')}`;
+    element('final-cause').textContent = `${this.text('สาเหตุ', 'Cause')}: ${this.text(this.lastDamage, this.lastDamage === 'กระสุนเอเลี่ยน' ? 'Alien projectile' : this.lastDamage === 'ชนยานเอเลี่ยน' ? 'Alien collision' : 'Obstacle collision')} · ${this.text('ความคงทนหมด', 'Hull depleted')}`;
+    element('final-tip').textContent = this.combo.best < 3
+      ? this.text('เป้าหมายรอบหน้า: ต่อคอมโบให้ถึง 3 ด้วยคอร์หรือเป้าหมายภายใน 5 วินาที', 'Next goal: reach a chain of 3 with cores or targets within 5 seconds')
+      : this.text(`เป้าหมายรอบหน้า: ทำคอมโบให้ถึง ${this.combo.best + 1} · Warp ช่วยหนี แต่ไม่ได้โบนัสผ่านสนามแบบสมบูรณ์`, `Next goal: reach a chain of ${this.combo.best + 1} · Warp helps you escape, but forfeits the perfect-field bonus`);
+  }
+
+  private renderAnnouncement(): void {
+    const notice = element('stage-announcement');
+    notice.hidden = this.announcement.remaining <= 0;
+    if (notice.hidden) return;
+    const region = journeyAt(this.routeTime);
+    const text = `${this.text('เข้าสู่', 'ENTERING')} ${String(region.index + 1).padStart(2, '0')} · ${localizedJourneyZone(region.zone, this.language).name}`;
+    if (notice.textContent !== text) notice.textContent = text;
+    notice.style.opacity = String(Math.min(1, this.announcement.remaining / 0.5));
   }
 
   private spawnObject(): void {
@@ -167,10 +262,10 @@ export class Game {
         this.cleared++;
         this.score += 300;
         this.recordSkill();
-        this.ui.abilityStatus.textContent = 'ALIEN DISABLED +300';
+        this.setAbility('หยุดยานเอเลี่ยน +300', 'ALIEN DISABLED +300');
       } else {
         this.audio.impact();
-        this.ui.abilityStatus.textContent = 'ALIEN HIT · ยิงต่อเพื่อหยุดยาน';
+        this.setAbility('ยิงโดนเอเลี่ยน · ยิงต่อเพื่อหยุดยาน', 'ALIEN HIT · Keep firing to disable');
       }
       return true;
     }
@@ -181,7 +276,7 @@ export class Game {
     this.cleared++;
     this.score += 100;
     this.recordSkill();
-    this.ui.abilityStatus.textContent = 'DEBRIS CLEARED +100';
+    this.setAbility('เคลียร์สิ่งกีดขวาง +100', 'DEBRIS CLEARED +100');
     return true;
   };
 
@@ -189,13 +284,14 @@ export class Game {
     const bonus = this.combo.record();
     this.score += bonus;
     if (this.combo.count % 3 === 0) {
-      this.showFeedback(`COMBO ${this.combo.count} · SKILL BONUS +${bonus}`);
+      this.showFeedback(`คอมโบ ${this.combo.count} · โบนัสทักษะ +${bonus}`, `COMBO ${this.combo.count} · SKILL BONUS +${bonus}`);
       this.audio.pickup(Math.min(8, Math.floor(this.combo.count / 3) + 1));
     }
   }
 
-  private showFeedback(message: string): void {
-    this.ui.toast.textContent = message;
+  private showFeedback(th: string, en: string): void {
+    this.toastMessage = [th, en];
+    this.ui.toast.textContent = this.text(th, en);
     this.toastTime = this.importantToast = 1.4;
   }
 
@@ -211,6 +307,8 @@ export class Game {
     this.releaseFire();
     this.combo.reset();
     this.director.reset();
+    this.announcement.reset();
+    element('stage-announcement').hidden = true;
     this.activeSeconds = this.cleared = this.nearMisses = this.hitFeedback = this.importantToast = 0;
     this.lastDamage = 'สิ่งกีดขวาง';
     this.ui.fieldNotice.hidden = true;
@@ -224,9 +322,10 @@ export class Game {
       this.audio.warp();
       this.visitors.escape();
       element('visitor-warning').hidden = true;
-      this.ui.abilityStatus.textContent = 'WARP ENGAGED · หนีเอเลี่ยนสำเร็จ';
+      this.setAbility('เริ่มวาร์ป · หนีเอเลี่ยนสำเร็จ', 'WARP ENGAGED · Escaped the raider');
     } else {
-      this.ui.abilityStatus.textContent = this.exploration.warping ? 'วาร์ปกำลังทำงาน' : `พลังงานไม่พอ: ${this.exploration.energy}/50 · เก็บ Energy อีก ${Math.ceil((50 - this.exploration.energy) / 25)} คอร์`;
+      if (this.exploration.warping) this.setAbility('วาร์ปกำลังทำงาน', 'Warp already active');
+      else this.setAbility(`พลังงานไม่พอ: ${this.exploration.energy}/50 · เก็บอีก ${Math.ceil((50 - this.exploration.energy) / 25)} คอร์`, `Not enough energy: ${this.exploration.energy}/50 · Collect ${Math.ceil((50 - this.exploration.energy) / 25)} more cores`);
     }
     this.updateHud(speedAtTime(this.elapsed));
   }
@@ -243,7 +342,7 @@ export class Game {
     this.setCosmicVisibility(true);
     element('horizon-status').hidden = true;
     element('visitor-warning').hidden = true;
-    this.ui.abilityStatus.textContent = 'คลิกขวา / WARP · ต้องใช้ 50 Energy (2 คอร์)';
+    this.setAbility('คลิกขวา / WARP · ต้องใช้ 50 พลังงาน (2 คอร์)', 'Right click / WARP · Costs 50 energy (2 cores)');
   }
 
   private setCosmicVisibility(visible: boolean): void {
@@ -260,14 +359,8 @@ export class Game {
     this.keys.clear();
     this.releasePointer();
     this.audio.suspend();
-    const region = journeyAt(this.routeTime);
-    element('reading-region').textContent = `ความรู้ระหว่างทาง · ${region.index + 1}/${JOURNEY_ZONES.length} · ${region.zone.name}`;
-    element('reading-title').textContent = region.zone.subtitle;
-    element('reading-fact').textContent = region.zone.detail;
-    if (this.horizon.phase === 'STORM' || this.horizon.phase === 'EXIT') {
-      element('reading-title').textContent = 'ขอบฟ้าเหตุการณ์และหลุมขาว';
-      element('reading-fact').textContent = 'ขอบฟ้าเหตุการณ์คือขอบเขตที่แสงไม่สามารถหนีออกจากหลุมดำได้ หลุมขาวยังเป็นแนวคิดทางทฤษฎีที่ไม่พบหลักฐานยืนยัน ฉากพายุ สายฟ้า และการเดินทางเชื่อมหลุมดำกับหลุมขาวในเกมเป็นจินตนาการไซไฟ';
-    }
+    this.updateReading();
+    element('language').inert = true;
     this.ui.pause.hidden = false;
     this.ui.hud.inert = true;
     this.ui.mute.inert = true;
@@ -281,6 +374,7 @@ export class Game {
     this.lastTime = 0;
     this.keys.clear();
     this.ui.pause.hidden = true;
+    element('language').inert = false;
     this.ui.hud.inert = false;
     this.ui.mute.inert = false;
     this.ui.volume.inert = false;
@@ -295,8 +389,7 @@ export class Game {
 
   private exitToMenu(): void {
     if (this.state !== 'PAUSED') return;
-    this.best = Math.max(this.best, Math.floor(this.score));
-    try { localStorage.setItem(FLIGHT_SCORE_KEY, String(this.best)); } catch { /* Keep the in-memory record. */ }
+    this.saveRun();
     this.state = 'MENU';
     this.resetRun();
     this.hull.reset();
@@ -315,6 +408,7 @@ export class Game {
     this.ui.pause.hidden = this.ui.hud.hidden = this.ui.over.hidden = true;
     this.ui.hud.inert = this.ui.mute.inert = this.ui.volume.inert = false;
     this.ui.menu.hidden = false;
+    element('language').inert = false;
     this.ui.flash.style.opacity = '0';
     this.ui.toast.classList.remove('visible');
     element('menu-best').textContent = this.formatScore(this.best);
@@ -331,12 +425,16 @@ export class Game {
     this.ui.volume.value = String(volume);
     this.ui.volumeValue.value = `${volume}%`;
     this.ui.mute.setAttribute('aria-pressed', String(muted));
-    this.ui.mute.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
-    element('sound-label').textContent = muted || volume === 0 ? 'SOUND OFF' : 'SOUND ON';
+    this.ui.mute.setAttribute('aria-label', muted ? this.text('เปิดเสียง', 'Unmute sound') : this.text('ปิดเสียง', 'Mute sound'));
+    element('sound-label').textContent = muted || volume === 0 ? this.text('ปิดเสียง', 'SOUND OFF') : this.text('เปิดเสียง', 'SOUND ON');
   }
 
   private bindEvents(): void {
     const options = { signal: this.events.signal };
+    document.querySelectorAll<HTMLSelectElement>('[data-language-select]').forEach(select => {
+      select.addEventListener('change', () => this.changeLanguage(select.value === 'en' ? 'en' : 'th'), options);
+      select.addEventListener('focus', () => { this.keys.clear(); this.releaseFire(); }, options);
+    });
     element('launch').addEventListener('click', () => this.start(), options);
     element('retry').addEventListener('click', () => this.start(), options);
     element('pause-button').addEventListener('click', () => this.pause(), options);
@@ -401,11 +499,13 @@ export class Game {
       if (this.state === 'PAUSED') {
         if (event.code === 'Tab') {
           event.preventDefault();
-          (document.activeElement === element('continue') ? element('exit-flight') : element('continue')).focus();
+          const focusable = [...this.ui.pause.querySelectorAll<HTMLElement>('button, select, summary')];
+          const index = focusable.indexOf(document.activeElement as HTMLElement);
+          focusable[(index + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length]?.focus();
         }
         return;
       }
-      if (event.target instanceof HTMLInputElement) return;
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement || (event.target instanceof HTMLElement && event.target.closest('summary, [data-controls-content], #player-panel, #leaderboard'))) return;
       if (event.code === 'Space' && this.state === 'PLAYING' && !(event.target instanceof HTMLButtonElement)) {
         event.preventDefault();
         if (!event.repeat) this.spawnObject();
@@ -460,15 +560,24 @@ export class Game {
       cancelAnimationFrame(this.frameId);
       this.audio.thrust(false);
       const error = element('error');
-      error.textContent = 'The graphics connection was interrupted. Reload the page to restore flight systems.';
+      error.textContent = this.text('การเชื่อมต่อกราฟิกขัดข้อง โหลดหน้าใหม่เพื่อกู้คืนระบบการบิน', 'The graphics connection was interrupted. Reload the page to restore flight systems.');
       error.hidden = false;
     }, options);
   }
 
-  private start(): void {
-    if (this.state === 'PLAYING' || this.state === 'PAUSED' || (this.state === 'GAME_OVER' && this.crashTime < 0.7)) return;
+  private async start(): Promise<void> {
+    if (this.launching || this.cloud.hasPending || this.cloud.status === 'loading' || this.cloud.busy || this.state === 'PLAYING' || this.state === 'PAUSED' || (this.state === 'GAME_OVER' && this.crashTime < 0.7)) return;
+    if (this.state === 'MENU' && !this.leaderboard.prepareRun()) return;
+    void this.audio.unlock();
+    this.launching = true;
+    element('player-panel').inert = true;
+    this.runTicket = await this.cloud.startRun();
+    this.launching = false;
+    element('player-panel').inert = false;
+    if (this.disposed) return;
     void this.audio.unlock();
     this.state = 'PLAYING';
+    if (document.hidden) queueMicrotask(() => { if (!this.disposed) this.pause(); });
     this.resetRun();
     this.hull.reset();
     this.damageFlash = 0;
@@ -477,6 +586,7 @@ export class Game {
     this.distance = 0;
     this.elapsed = 0;
     this.routeTime = 0;
+    this.announcement.update(0, 0);
     this.cores = 0;
     this.crashTime = 0;
     this.toastTime = 0;
@@ -511,10 +621,9 @@ export class Game {
     element('final-fields').textContent = `${this.director.cleanCompleted}/${this.director.completed}`;
     element('final-near-misses').textContent = String(this.nearMisses);
     element('final-bonus').textContent = this.formatScore(this.combo.totalBonus);
-    element('final-cause').textContent = `สาเหตุ: ${this.lastDamage} · Hull หมด`;
-    element('final-tip').textContent = this.combo.best < 3
-      ? 'เป้าหมายรอบหน้า: ต่อคอมโบให้ถึง 3 ด้วยคอร์หรือเป้าหมายภายใน 5 วินาที'
-      : `เป้าหมายรอบหน้า: ทำคอมโบให้ถึง ${this.combo.best + 1} · Warp ช่วยหนี แต่ไม่ได้โบนัสผ่าน Field แบบสมบูรณ์`;
+    this.updateSummary();
+    this.announcement.reset();
+    element('stage-announcement').hidden = true;
     this.resetExploration();
     this.crashTime = 0;
     this.particles.burst(this.player.group.position, true);
@@ -522,12 +631,11 @@ export class Game {
     this.audio.crash();
     const finalScore = Math.floor(this.score);
     const isRecord = finalScore > this.best;
-    this.best = Math.max(this.best, finalScore);
-    try { localStorage.setItem(FLIGHT_SCORE_KEY, String(this.best)); } catch { /* In-memory best remains available when storage is blocked. */ }
+    this.saveRun();
     element('final-score').textContent = this.formatScore(finalScore);
     element('final-best').textContent = this.formatScore(this.best);
     element('final-distance').textContent = `${formatLightYears(this.distance)} LY`;
-    element('new-record').hidden = !isRecord;
+    element('new-record').hidden = !isRecord || !!this.cloud.client;
     this.ui.best.textContent = this.formatScore(this.best);
     this.pointer = null;
     this.keys.clear();
@@ -595,7 +703,7 @@ export class Game {
       if (field.completed) {
         const bonus = field.clean ? 500 : 200;
         this.score += bonus;
-        this.showFeedback(`${field.clean ? 'PERFECT FIELD' : 'FIELD COMPLETE'} +${bonus} · พักเก็บ Energy`);
+        this.showFeedback(`${field.clean ? 'ผ่านสมบูรณ์' : 'ผ่านสนามแล้ว'} +${bonus} · พักเก็บพลังงาน`, `${field.clean ? 'PERFECT FIELD' : 'FIELD COMPLETE'} +${bonus} · Collect energy`);
         this.audio.pickup(field.clean ? 6 : 3);
       }
       this.hull.update(dt);
@@ -622,15 +730,17 @@ export class Game {
         this.cosmos.reset();
         this.audio.pickup(3);
       }
+      const stageChanged = this.announcement.update(Math.floor(this.routeTime / ZONE_SECONDS), dt);
+      if (stageChanged) {
+        const notice = element('stage-announcement');
+        notice.classList.remove('arriving');
+        void notice.offsetWidth;
+        notice.classList.add('arriving');
+      }
+      this.renderAnnouncement();
       this.setCosmicVisibility(this.horizon.phase !== 'STORM');
       this.horizonEffects.update(dt, this.horizon.phase, this.horizon.position, this.horizon.progress);
-      const notice = element('horizon-status');
-      notice.hidden = this.horizon.phase === 'DORMANT';
-      notice.textContent = this.horizon.phase === 'APPROACH'
-        ? 'หลุมดำใกล้เส้นทาง · เข้าใกล้จะถูกดึงดูด · หลบได้'
-        : this.horizon.phase === 'STORM'
-          ? `พายุขอบฟ้าเหตุการณ์ ${(8 * (1 - this.horizon.progress)).toFixed(1)}s · ยังต้องหลบสิ่งกีดขวาง · ฉากไซไฟ`
-          : 'ออกทางหลุมขาว → ด่านสุ่ม · การเดินทางสมมติ';
+      element('horizon-status').hidden = this.horizon.phase === 'DORMANT';
       this.player.update(dt, false, false);
       this.stars.update(dt, speed);
       this.debris.update(dt, speed);
@@ -645,24 +755,20 @@ export class Game {
       if (step.warpSeconds > 0) this.director.forfeitClean();
       if (encounter.fired) this.audio.alienFire();
       element('visitor-warning').hidden = !this.visitors.approaching;
-      const alienStatus = `◇ ${this.visitors.attackStatus}`;
-      if (this.ui.alienStatus.textContent !== alienStatus) this.ui.alienStatus.textContent = alienStatus;
-      const alienHull = this.visitors.hullRemaining > 0 ? `HULL ${this.visitors.hullRemaining}/3` : '';
-      if (this.ui.alienHull.textContent !== alienHull) this.ui.alienHull.textContent = alienHull;
       const damage = normal.crashed || encounter.collided ? 40 : encounter.shotHit ? 20 : 0;
       const damaged = this.hull.damage(damage);
       if (damaged) {
         this.combo.break();
         this.director.forfeitClean();
         this.lastDamage = normal.crashed ? 'ชนสิ่งกีดขวาง' : encounter.collided ? 'ชนยานเอเลี่ยน' : 'กระสุนเอเลี่ยน';
-        this.showFeedback(`HULL −${damage} · COMBO RESET`);
+        this.showFeedback(`ความคงทน −${damage} · คอมโบเริ่มใหม่`, `HULL −${damage} · COMBO RESET`);
         this.damageFlash = 0.25;
-        this.ui.hullStatus.textContent = `ยานเสียความคงทน −${damage} · ป้องกันซ้ำ 1 วินาที`;
+        this.lastDamageAmount = damage;
         if (this.hull.value > 0) this.audio.impact();
       }
       const pickups = [...phased.pickups, ...normal.pickups];
       this.explorationEffects.update(dt, this.exploration.warping, this.player.group.position);
-      if (wasWarping && !this.exploration.warping) this.ui.abilityStatus.textContent = 'WARP COMPLETE · COLLISIONS RESTORED';
+      if (wasWarping && !this.exploration.warping) this.setAbility('สิ้นสุดวาร์ป · กลับมาชนได้ตามปกติ', 'WARP COMPLETE · COLLISIONS RESTORED');
       this.cosmos.update(this.reducedMotion ? 0 : dt, this.routeTime, false);
       this.score += speed * dt * multiplierFor(this.cores) * 0.6;
       for (const position of pickups) {
@@ -674,7 +780,8 @@ export class Game {
         this.particles.burst(position);
         this.audio.pickup(multiplier);
         if (this.importantToast === 0) {
-          this.ui.toast.textContent = `ENERGY CAPTURED +${100 * multiplier}`;
+          this.toastMessage = [`เก็บพลังงาน +${100 * multiplier}`, `ENERGY CAPTURED +${100 * multiplier}`];
+          this.ui.toast.textContent = this.text(...this.toastMessage);
           this.toastTime = 1.2;
         }
       }
@@ -682,7 +789,7 @@ export class Game {
         for (let i = 0; i < normal.nearMisses; i++) {
           this.nearMisses++;
           this.score += 50;
-          this.showFeedback('NEAR MISS +50');
+          this.showFeedback('หลบเฉียด +50', 'NEAR MISS +50');
           this.recordSkill();
         }
       }
@@ -714,16 +821,18 @@ export class Game {
   };
 
   private updateHud(speed: number): void {
-    this.ui.combo.textContent = this.combo.count > 0 ? `${this.combo.count} CHAIN` : 'BUILD A CHAIN';
+    this.ui.combo.textContent = this.combo.count > 0 ? `${this.combo.count} ${this.text('คอมโบ', 'CHAIN')}` : this.text('เริ่มต่อคอมโบ', 'BUILD A CHAIN');
     this.ui.comboPanel.classList.toggle('hot', this.combo.count >= 6);
     this.ui.comboTime.value = this.combo.remaining / COMBO_SECONDS;
     const phase = this.director.phase;
     this.ui.fieldNotice.hidden = phase === 'CRUISE';
     this.ui.fieldNotice.dataset.phase = phase;
+    const fieldName = localizeStatus(this.director.fieldName, this.language);
+    const fieldHint = localizeStatus(this.director.fieldHint, this.language);
     const fieldMessage = phase === 'WARNING'
-      ? `◇ ${this.director.fieldName} · ${this.director.fieldHint} · ${this.director.remaining > 0 ? `เตรียม ${Math.ceil(this.director.remaining)}s` : 'รอทางโล่ง'}`
-      : phase === 'RECOVERY' ? `✓ RECOVERY ${Math.ceil(this.director.remaining)}s · เก็บคอร์ · พักเวลาคอมโบ`
-      : `◇ ${this.director.fieldName} · ตามคอร์ผ่านช่องว่าง · ${phase === 'CLEARING' ? 'แนวสุดท้าย' : `${Math.ceil(this.director.remaining)}s`} · ไม่โดน/ไม่ Warp รับโบนัสเพิ่ม`;
+      ? `◇ ${fieldName} · ${fieldHint} · ${this.director.remaining > 0 ? `${this.text('เตรียม', 'Ready in')} ${Math.ceil(this.director.remaining)}s` : this.text('รอทางโล่ง', 'Waiting for clear space')}`
+      : phase === 'RECOVERY' ? `✓ ${this.text('พัก', 'RECOVERY')} ${Math.ceil(this.director.remaining)}s · ${this.text('เก็บคอร์ · พักเวลาคอมโบ', 'Collect cores · Chain timer paused')}`
+      : `◇ ${fieldName} · ${this.text('ตามคอร์ผ่านช่องว่าง', 'Follow cores through gaps')} · ${phase === 'CLEARING' ? this.text('แนวสุดท้าย', 'Last wave') : `${Math.ceil(this.director.remaining)}s`} · ${this.text('ไม่โดน/ไม่ Warp รับโบนัสเพิ่ม', 'No hits / no Warp for bonus')}`;
     if (this.ui.fieldNotice.textContent !== fieldMessage) this.ui.fieldNotice.textContent = fieldMessage;
     this.ui.score.textContent = this.formatScore(Math.floor(this.score));
     const journey = journeyAt(this.routeTime);
@@ -731,22 +840,35 @@ export class Game {
     this.ui.hullValue.textContent = `${this.hull.value}/100`;
     this.ui.hullPanel.classList.toggle('critical', this.hull.value <= 20);
     this.ui.hullPanel.classList.toggle('protected', this.hull.invulnerable);
-    if (!this.hull.invulnerable) this.ui.hullStatus.textContent = 'กระสุน −20 · ชน −40 · ไม่ฟื้นเอง';
+    this.ui.hullStatus.textContent = this.hull.invulnerable
+      ? this.text(`ยานเสียความคงทน −${this.lastDamageAmount} · ป้องกันซ้ำ 1 วินาที`, `Hull −${this.lastDamageAmount} · Protected for 1 second`)
+      : this.text('กระสุน −20 · ชน −40 · ไม่ฟื้นเอง', 'Shots −20 · Collisions −40 · No regeneration');
+    const alienStatus = `◇ ${localizeStatus(this.visitors.attackStatus, this.language)}`;
+    if (this.ui.alienStatus.textContent !== alienStatus) this.ui.alienStatus.textContent = alienStatus;
+    const alienHull = this.visitors.hullRemaining > 0 ? `${this.text('ความคงทน', 'HULL')} ${this.visitors.hullRemaining}/3` : '';
+    if (this.ui.alienHull.textContent !== alienHull) this.ui.alienHull.textContent = alienHull;
+    const horizonNotice = element('horizon-status');
+    horizonNotice.textContent = this.horizon.phase === 'APPROACH'
+      ? this.text('หลุมดำใกล้เส้นทาง · เข้าใกล้จะถูกดึงดูด · หลบได้', 'Black hole nearby · Gravity pulls at close range · Dodge it')
+      : this.horizon.phase === 'STORM'
+        ? this.text(`พายุขอบฟ้าเหตุการณ์ ${(8 * (1 - this.horizon.progress)).toFixed(1)}s · ยังต้องหลบสิ่งกีดขวาง · ฉากไซไฟ`, `Horizon storm ${(8 * (1 - this.horizon.progress)).toFixed(1)}s · Keep dodging · Sci-fi scene`)
+        : this.text('ออกทางหลุมขาว → ด่านสุ่ม · การเดินทางสมมติ', 'White-hole exit → Random region · Fictional travel');
     this.ui.energy.value = this.exploration.energy;
     this.ui.energyLabel.textContent = `${this.exploration.energy}/100`;
     this.ui.warpButton.setAttribute('aria-disabled', String(this.exploration.warping || this.exploration.energy < 50));
-    this.ui.warpButton.textContent = this.exploration.warping ? `PHASING ${this.exploration.warpRemaining.toFixed(1)}s` : this.exploration.energy < 50 ? `WARP · ENERGY ${this.exploration.energy}/50` : 'WARP READY · คลิกขวา';
+    this.ui.warpButton.textContent = this.exploration.warping ? `${this.text('กำลังวาร์ป', 'PHASING')} ${this.exploration.warpRemaining.toFixed(1)}s` : this.exploration.energy < 50 ? `WARP · ${this.text('พลังงาน', 'ENERGY')} ${this.exploration.energy}/50` : this.text('WARP พร้อม · คลิกขวา', 'WARP READY · Right click');
     this.ui.speed.textContent = formatWarpSpeed(journey.speedLy * (this.exploration.warping ? WARP_FACTOR : 1));
     this.ui.distance.textContent = formatLightYears(this.distance);
-    element('distance-au').textContent = this.distance < 0.1 ? `${(this.distance * LY_IN_AU).toFixed(2)} AU` : 'CINEMATIC HYPERDRIVE';
-    this.ui.multiplier.textContent = `×${multiplierFor(this.cores)} MULTIPLIER`;
-    this.ui.zone.textContent = journey.zone.name;
-    element('zone-counter').textContent = `COSMIC ATLAS / ${String(journey.index + 1).padStart(2, '0')} OF ${JOURNEY_ZONES.length}`;
-    this.ui.subtitle.textContent = journey.zone.subtitle;
-    this.ui.detail.textContent = journey.zone.detail;
-    element('route-note').textContent = JOURNEY_ROUTE_NOTE;
+    element('distance-au').textContent = this.distance < 0.1 ? `${(this.distance * LY_IN_AU).toFixed(2)} AU` : this.text('ไฮเปอร์ไดรฟ์สมมติ', 'CINEMATIC HYPERDRIVE');
+    this.ui.multiplier.textContent = `×${multiplierFor(this.cores)} ${this.text('ตัวคูณ', 'MULTIPLIER')}`;
+    const zone = localizedJourneyZone(journey.zone, this.language);
+    this.ui.zone.textContent = zone.name;
+    element('zone-counter').textContent = `${this.text('แผนที่จักรวาล', 'COSMIC ATLAS')} / ${String(journey.index + 1).padStart(2, '0')} / ${JOURNEY_ZONES.length}`;
+    this.ui.subtitle.textContent = zone.subtitle;
+    this.ui.detail.textContent = zone.detail;
+    element('route-note').textContent = localizedRouteNote(this.language);
     this.ui.progress.value = journey.progress;
-    element('sector').textContent = `FLIGHT ${Math.round(speed * 10)} · ESC TO PAUSE`;
+    element('sector').textContent = `${this.text('บิน', 'FLIGHT')} ${Math.round(speed * 10)} · ${this.text('ESC เพื่อพัก', 'ESC TO PAUSE')}`;
   }
 
   private formatScore(score: number): string { return String(score).padStart(6, '0'); }
@@ -758,6 +880,8 @@ export class Game {
     this.releasePointer();
     cancelAnimationFrame(this.frameId);
     this.events.abort();
+    this.leaderboard.dispose();
+    this.cloud.dispose();
     this.audio.dispose();
     this.player.dispose();
     this.obstacles.dispose();

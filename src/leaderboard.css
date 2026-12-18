@@ -1,0 +1,41 @@
+#app:not(.playing) { height: auto; min-height: 100svh; }
+.menu-screen { position: relative; inset: auto; margin: 0 5%; padding: 145px 0 35px; }
+.hero-copy { position: relative; top: auto; width: min(650px, 58%); }
+.briefing { position: relative; inset: auto; margin-top: 36px; }
+#app:not(.playing) .footer { position: relative; inset: auto; margin: 0 5%; }
+.ship-display { top: 150px; height: 400px; }
+.briefing > .controls-guide { width: 100%; }
+.briefing > .controls-guide summary { width: fit-content; }
+.briefing > .controls-guide [data-controls-content] { position: static; width: min(700px, 100%); max-height: none; margin-top: 8px; box-shadow: none; }
+.player-panel { pointer-events: auto; width: min(460px, 100%); margin: 24px 0; padding: 16px; border: 1px solid #416071; border-radius: 6px; background: #0b1b29ee; }
+.player-panel h2 { margin: 0 0 8px; font-size: 14px; color: #d9efff; }
+.player-panel p, .result-cloud-status { font: 12px/1.7 system-ui, sans-serif; color: #c2d4df; overflow-wrap: anywhere; }
+.player-panel label { display: grid; gap: 5px; color: #c2d4df; font-size: 12px; }
+.player-panel input { width: 100%; min-width: 0; min-height: 44px; border: 1px solid #638da5; border-radius: 4px; background: #050d16; color: #eef8ff; padding: 8px; font: inherit; }
+.player-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.player-actions button, #close-leaderboard { min-height: 44px; padding: 8px 12px; color: #d9efff; border: 1px solid #638da5; border-radius: 4px; background: #183749; font-size: 12px; }
+.player-actions button:disabled, .primary-button:disabled { cursor: default; opacity: .5; }
+.player-panel input:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.result-cloud { width: min(650px, 90%); }
+.result-cloud-status { text-align: center; margin: 15px 0 0; }
+.result-cloud .player-actions { justify-content: center; }
+#total-plays { display: block; font-size: 14px; color: var(--lime); }
+#leaderboard { width: min(900px, 94vw); max-height: 90svh; padding: 20px; color: #dceeff; background: #081521; border: 1px solid #638da5; border-radius: 8px; }
+#leaderboard::backdrop { background: #020611dc; }
+.leaderboard-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.leaderboard-heading h2 { font-size: 20px; margin: 0; }
+#leaderboard p { font-size: 13px; line-height: 1.7; }
+.leaderboard-scroll { overflow-x: auto; }
+#leaderboard table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#leaderboard th, #leaderboard td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #2c4656; overflow-wrap: anywhere; }
+#leaderboard th { color: var(--lime); }
+#leaderboard td:nth-child(2) { min-width: 100px; max-width: 200px; }
+#leaderboard td:last-child { min-width: 130px; }
+@media (max-width: 1000px) { .hero-copy { width: min(650px, 75%); } }
+@media (max-width: 700px) {
+  .menu-screen { margin: 0 6%; padding: 130px 0 30px; }
+  .hero-copy { width: 100%; }
+  .ship-display { top: 240px; height: 200px; }
+  #app:not(.playing) .footer { margin: 0 6%; }
+  .player-panel { padding: 12px; }
+}
