@@ -38,7 +38,7 @@
   .ability-panel meter { margin: 8px 0 10px; }
   .ability-buttons button { min-height: 52px; font-size: 11px; }
   .playing .ability-panel ~ .zone-card { left: 0; bottom: 170px; width: 145px; max-width: 145px!important; padding: 8px; }
-  .playing .zone-card #zone-detail, .playing .zone-card #zone-subtitle, .playing .zone-card #route-note, .playing .zone-card progress { display: none!important; }
+  .playing .zone-card #zone-detail, .playing .zone-card #zone-subtitle, .playing .zone-card #route-note { display: none!important; }
   .playing .zone-card h2 { display: block; font-size: 11px; }
   .playing .zone-card #zone-counter { font-size: 8px; }
   .read-fact { min-height: 44px; font-size: 11px; margin-top: 5px; }
@@ -58,7 +58,7 @@
 }
 @media (max-height: 850px) and (min-width: 701px) {
   .playing .ability-panel ~ .zone-card { bottom: 50px; padding: 10px 12px; }
-  .playing .zone-card #zone-detail, .playing .zone-card #route-note, .playing .zone-card progress { display: none!important; }
+  .playing .zone-card #zone-detail, .playing .zone-card #route-note { display: none!important; }
   .playing .zone-card #zone-subtitle { font-size: 14px; margin: 4px 0; }
   .playing .zone-card h2 { margin: 4px 0; }
 }

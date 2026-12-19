@@ -65,11 +65,11 @@ export class LeaderboardPanel {
     }
     switch (this.cloud.countrySource) {
       case 'ip':
-        return this.text(`ประเทศจาก IP: ${country} · อาจต่างหากใช้ VPN หรือ proxy`, `Country from IP: ${country} · May differ if using a VPN or proxy`);
+        return this.text(`ประเทศ: ${country}`, `Country: ${country}`);
       case 'timezone':
-        return this.text(`ประเทศจากเขตเวลา: ${country} · ค่าสำรองเมื่อตรวจจาก IP ไม่ได้`, `Country from timezone: ${country} · Fallback when IP lookup is unavailable`);
+        return this.text(`ประเทศ: ${country}`, `Country: ${country}`);
       case 'locale':
-        return this.text(`ประเทศจากภาษาเบราว์เซอร์: ${country} · ค่าสำรองเมื่อตรวจจาก IP ไม่ได้`, `Country from browser locale: ${country} · Fallback when IP lookup is unavailable`);
+        return this.text(`ประเทศ: ${country}`, `Country: ${country}`);
       default:
         return this.text('ประเทศ: ไม่ทราบ (ZZ)', 'Country: Unknown (ZZ)');
     }
