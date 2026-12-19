@@ -845,7 +845,7 @@ export class Game {
       : this.text('กระสุน −20 · ชน −40 · ไม่ฟื้นเอง', 'Shots −20 · Collisions −40 · No regeneration');
     const alienStatus = `◇ ${localizeStatus(this.visitors.attackStatus, this.language)}`;
     if (this.ui.alienStatus.textContent !== alienStatus) this.ui.alienStatus.textContent = alienStatus;
-    const alienHull = this.visitors.hullRemaining > 0 ? `${this.text('ความคงทน', 'HULL')} ${this.visitors.hullRemaining}/3` : '';
+    const alienHull = this.visitors.hullRemaining > 0 ? `${this.text('ความคงทน', 'HULL')} ${this.visitors.hullRemaining}/${this.visitors.maxHull}` : '';
     if (this.ui.alienHull.textContent !== alienHull) this.ui.alienHull.textContent = alienHull;
     const horizonNotice = element('horizon-status');
     horizonNotice.textContent = this.horizon.phase === 'APPROACH'

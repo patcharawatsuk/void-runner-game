@@ -5,18 +5,33 @@ import type { DebrisImpact } from './DebrisEffects';
 import type { SpawnMode } from './EncounterDirector';
 
 type ObstacleKind = HazardKind | 'core';
-type NaturalKind = 'asteroid' | 'ice' | 'comet';
+type NaturalKind = 'asteroid' | 'ice' | 'comet' | 'metallic-asteroid' | 'meteoroid';
 
 /** Deterministic, seam-safe deformation; variants never consume gameplay randomness. */
 function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeometry {
   const icy = kind === 'ice';
-  const geometry = icy
-    ? new THREE.OctahedronGeometry(1, 1 + variant % 2)
+  const metallic = kind === 'metallic-asteroid';
+  const magma = kind === 'meteoroid';
+  const geometry = icy || metallic
+    ? new THREE.OctahedronGeometry(1, icy ? 1 + variant % 2 : 2)
     : new THREE.IcosahedronGeometry(1, 5);
   const positions = geometry.getAttribute('position');
   const colors = new Float32Array(positions.count * 3);
-  const dark = new THREE.Color(icy ? 0x367b99 : kind === 'comet' ? 0x343e45 : [0x38343a, 0x49392f, 0x303b43, 0x45423b][variant % 4]!);
-  const light = new THREE.Color(icy ? 0xd6f5ff : kind === 'comet' ? 0xa4bac3 : [0x9c9385, 0xb19779, 0x8b9a9c, 0xb2aaa0][variant % 4]!);
+  const dark = new THREE.Color(
+    icy ? 0x367b99
+      : metallic ? [0x3d434d, 0x4b4744][variant % 2]!
+      : magma ? 0x2a1d19
+      : kind === 'comet' ? 0x343e45
+      : [0x38343a, 0x49392f, 0x303b43, 0x45423b][variant % 4]!,
+  );
+  const light = new THREE.Color(
+    icy ? 0xd6f5ff
+      : metallic ? [0xc8d2df, 0xd8b996][variant % 2]!
+      : magma ? 0x6b5046
+      : kind === 'comet' ? 0xa4bac3
+      : [0x9c9385, 0xb19779, 0x8b9a9c, 0xb2aaa0][variant % 4]!,
+  );
+  const ember = new THREE.Color(0xff6b21);
   const color = new THREE.Color();
   const craters = Array.from({ length: 7 }, (_, index) => {
     const y = -0.85 + index * 0.28;
@@ -39,11 +54,11 @@ function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeomet
         const distance = Math.sqrt(Math.max(0, 2 - 2 * (x * crater.x + y * crater.y + z * crater.z))) / crater.width;
         const bowl = Math.exp(-distance * distance * 3);
         const rim = Math.exp(-(((distance - 0.92) / 0.19) ** 2));
-        relief += rim * 0.055 - bowl * 0.19;
+        relief += rim * (metallic ? 0.08 : 0.055) - bowl * (metallic ? 0.14 : 0.19);
         basin += bowl;
       }
     }
-    const radius = 0.94 + broad * (icy ? 0.16 : 0.1) + grain * (icy ? 0.035 : 0.025) + relief;
+    const radius = 0.94 + broad * (icy ? 0.16 : metallic ? 0.19 : 0.1) + grain * (icy ? 0.035 : 0.025) + relief;
     const px = x * radius * (variant % 3 === 0 ? 1.22 : 0.94);
     const py = y * radius * (variant % 3 === 1 ? 1.18 : 0.84);
     const pz = z * radius * (variant % 3 === 2 ? 1.24 : 0.93);
@@ -51,6 +66,10 @@ function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeomet
     extent = Math.max(extent, Math.hypot(px, py, pz));
     const frost = kind === 'comet' ? Math.max(0, Math.sin(x * 9 + y * 7 - z * 6)) * 0.42 : 0;
     color.copy(dark).lerp(light, THREE.MathUtils.clamp(0.48 + broad * 0.25 + grain * 0.13 - basin * 0.3 + frost, 0, 1));
+    if (magma) {
+      const fissure = Math.abs(Math.sin(x * 7.5 + y * 6.2 - z * 5.8 + variant));
+      if (fissure < 0.22) color.lerp(ember, (1 - fissure / 0.22) * 0.95);
+    }
     color.toArray(colors, i * 3);
   }
   // All variants fit the same unit sphere; tails never influence collision radii.
@@ -62,15 +81,99 @@ function naturalGeometry(kind: NaturalKind, variant: number): THREE.BufferGeomet
   return geometry;
 }
 
+function normalizeUnitGeometry(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const normalized = parts.map(part => {
+    const clean = part.index ? part.toNonIndexed() : part;
+    if (clean !== part) part.dispose();
+    return clean;
+  });
+  const geometry = mergeGeometries(normalized)!;
+  for (const part of normalized) part.dispose();
+  const positions = geometry.getAttribute('position');
+  let radius = 0;
+  for (let i = 0; i < positions.count; i++) radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getY(i), positions.getZ(i)));
+  geometry.scale(1 / radius, 1 / radius, 1 / radius);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function painted(geometry: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const rgb = new THREE.Color(color);
+  const colors = new Float32Array(geometry.getAttribute('position').count * 3);
+  for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i);
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return geometry;
+}
+
+function crystalClusterGeometry(variant: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const palette = variant === 0 ? [0x82e6ff, 0x9fa8ff, 0x62c5f2] : [0xd1a3ff, 0x7de8f7, 0xb08cf5];
+  const shardSpecs: [number, number, number, number, number, number][] = [
+    [0.24, 1.35, 0, 0, 0.12 + variant * 0.1, 0.08],
+    [0.18, 0.98, 0.28, -0.1, -0.52, 0.25],
+    [0.16, 0.92, -0.26, -0.12, 0.58, -0.22],
+    [0.14, 0.76, 0.05, 0.08, 0.22, -0.68],
+    [0.13, 0.7, -0.08, 0.06, -0.3, 0.65],
+  ];
+  for (let i = 0; i < shardSpecs.length; i++) {
+    const [r, h, x, y, rz, rx] = shardSpecs[i]!;
+    const prism = new THREE.CylinderGeometry(0.02, r, h, 6);
+    prism.rotateZ(rz);
+    prism.rotateX(rx);
+    prism.translate(x, y, 0);
+    parts.push(painted(prism, palette[i % palette.length]!));
+  }
+  return normalizeUnitGeometry(parts);
+}
+
+function spaceMineGeometry(variant: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  parts.push(painted(new THREE.IcosahedronGeometry(0.62, 1), variant === 0 ? 0x3b444f : 0x4b3f3c));
+  const collar = new THREE.TorusGeometry(0.64, 0.06, 6, 12);
+  collar.rotateX(Math.PI / 2);
+  parts.push(painted(collar, 0xc8a448));
+  const spikeDirs: [number, number, number][] = [
+    [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1],
+  ];
+  const up = new THREE.Vector3(0, 1, 0);
+  for (const [dx, dy, dz] of spikeDirs) {
+    const dir = new THREE.Vector3(dx, dy, dz);
+    const spike = new THREE.CylinderGeometry(0.035, 0.09, 0.45, 5);
+    spike.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, dir));
+    spike.translate(dx * 0.74, dy * 0.74, dz * 0.74);
+    parts.push(painted(spike, 0x87939f));
+    const cap = new THREE.OctahedronGeometry(0.11, 0);
+    cap.translate(dx * 0.98, dy * 0.98, dz * 0.98);
+    parts.push(painted(cap, 0xff5126));
+  }
+  return normalizeUnitGeometry(parts);
+}
+
+function ringDebrisGeometry(variant: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const arc = variant === 0 ? Math.PI * 1.45 : Math.PI * 1.15;
+  const ring = new THREE.TorusGeometry(0.85, 0.14, 6, 14, arc);
+  parts.push(painted(ring, variant === 0 ? 0x8e99a6 : 0xb29a7c));
+  for (let i = 0; i < 4; i++) {
+    const angle = (i / 3) * arc;
+    const strut = new THREE.BoxGeometry(0.12, 0.5, 0.16);
+    strut.rotateZ(angle);
+    strut.translate(Math.cos(angle) * 0.65, Math.sin(angle) * 0.65, 0);
+    parts.push(painted(strut, 0xd8a84b));
+  }
+  const plate = new THREE.BoxGeometry(0.62, 0.08, 0.48);
+  plate.rotateZ(0.45);
+  plate.translate(Math.cos(arc * 0.5) * 0.92, Math.sin(arc * 0.5) * 0.92, 0.12);
+  parts.push(painted(plate, 0x3f7da8));
+  return normalizeUnitGeometry(parts);
+}
+
 function wreckageGeometry(kind: 'satellite' | 'wreckage', variant: number): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const add = (geometry: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0) => {
     geometry.translate(x, y, z);
-    const rgb = new THREE.Color(color);
-    const colors = new Float32Array(geometry.getAttribute('position').count * 3);
-    for (let i = 0; i < colors.length; i += 3) rgb.toArray(colors, i);
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    parts.push(geometry);
+    parts.push(painted(geometry, color));
   };
   if (kind === 'satellite') {
     add(new THREE.BoxGeometry(0.55, 0.65, 0.55), 0xc5ac72);
@@ -89,30 +192,23 @@ function wreckageGeometry(kind: 'satellite' | 'wreckage', variant: number): THRE
     add(new THREE.BoxGeometry(0.15, 0.75, 0.4), 0xdcae58, -0.12, 0.25, 0.4);
     add(new THREE.CylinderGeometry(0.23, 0.3, 0.2, 7).rotateX(Math.PI / 2), 0x373f4b, 0, 0, 0.7);
   }
-  const geometry = mergeGeometries(parts)!;
-  for (const part of parts) part.dispose();
-  const positions = geometry.getAttribute('position');
-  let radius = 0;
-  for (let i = 0; i < positions.count; i++) radius = Math.max(radius, Math.hypot(positions.getX(i), positions.getY(i), positions.getZ(i)));
-  geometry.scale(1 / radius, 1 / radius, 1 / radius);
-  geometry.computeBoundingBox();
-  geometry.computeBoundingSphere();
-  return geometry;
+  return normalizeUnitGeometry(parts);
 }
 
-function cometTailGeometry(): THREE.BufferGeometry {
-  const geometry = new THREE.CylinderGeometry(1.8, 0.34, 8, 16, 16, true);
+function cometTailGeometry(warm = false): THREE.BufferGeometry {
+  const length = warm ? 4.8 : 8;
+  const geometry = new THREE.CylinderGeometry(warm ? 1.05 : 1.8, 0.34, length, 14, 12, true);
   const positions = geometry.getAttribute('position');
   const colors = new Float32Array(positions.count * 4);
   const color = new THREE.Color();
-  const near = new THREE.Color(0xb1e7ed);
-  const far = new THREE.Color(0x496fa5);
+  const near = new THREE.Color(warm ? 0xffb35c : 0xb1e7ed);
+  const far = new THREE.Color(warm ? 0xd93c14 : 0x496fa5);
   for (let i = 0; i < positions.count; i++) {
-    const t = (positions.getY(i) + 4) / 8;
-    positions.setXYZ(i, positions.getX(i) + t * t * 0.8, positions.getZ(i) * 0.7, -0.3 - t * 8);
+    const t = (positions.getY(i) + length / 2) / length;
+    positions.setXYZ(i, positions.getX(i) + t * t * (warm ? 0.3 : 0.8), positions.getZ(i) * 0.7, -0.3 - t * length);
     color.copy(near).lerp(far, t);
     color.toArray(colors, i * 4);
-    colors[i * 4 + 3] = (1 - t) ** 2 * (0.07 + Math.sin(t * Math.PI) * 0.16);
+    colors[i * 4 + 3] = (1 - t) ** 2 * (warm ? 0.22 : 0.07 + Math.sin(t * Math.PI) * 0.16);
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4));
   geometry.computeBoundingBox();
@@ -205,11 +301,17 @@ export class ObstacleManager {
       comet: Array.from({ length: 3 }, (_, i) => naturalGeometry('comet', i)),
       satellite: Array.from({ length: 2 }, (_, i) => wreckageGeometry('satellite', i)),
       wreckage: Array.from({ length: 2 }, (_, i) => wreckageGeometry('wreckage', i)),
+      'metallic-asteroid': Array.from({ length: 2 }, (_, i) => naturalGeometry('metallic-asteroid', i)),
+      'solar-crystal': Array.from({ length: 2 }, (_, i) => crystalClusterGeometry(i)),
+      'space-mine': Array.from({ length: 2 }, (_, i) => spaceMineGeometry(i)),
+      meteoroid: Array.from({ length: 2 }, (_, i) => naturalGeometry('meteoroid', i)),
+      'ring-debris': Array.from({ length: 2 }, (_, i) => ringDebrisGeometry(i)),
     };
-    const tailGeometry = cometTailGeometry();
+    const tailGeometry = cometTailGeometry(false);
+    const magmaTailGeometry = cometTailGeometry(true);
     const coreGeometry = new THREE.TorusGeometry(0.72, 0.13, 8, 20);
     const innerCoreGeometry = new THREE.OctahedronGeometry(0.23);
-    this.geometries.push(...Object.values(shapes).flat(), tailGeometry, coreGeometry, innerCoreGeometry);
+    this.geometries.push(...Object.values(shapes).flat(), tailGeometry, magmaTailGeometry, coreGeometry, innerCoreGeometry);
 
     const surfaces: Record<HazardKind, THREE.Material> = {
       asteroid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, flatShading: true }),
@@ -217,6 +319,11 @@ export class ObstacleManager {
       comet: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.76, metalness: 0, flatShading: true }),
       satellite: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.65, flatShading: true }),
       wreckage: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.75, flatShading: true, side: THREE.DoubleSide }),
+      'metallic-asteroid': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.88, flatShading: true }),
+      'solar-crystal': new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.08, clearcoat: 0.9, clearcoatRoughness: 0.1, emissive: 0x162d48, emissiveIntensity: 0.45, flatShading: true }),
+      'space-mine': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.72, emissive: 0x260804, emissiveIntensity: 0.4, flatShading: true }),
+      meteoroid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.1, emissive: 0x3a1000, emissiveIntensity: 0.55, flatShading: true }),
+      'ring-debris': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.78, flatShading: true }),
     };
     const tailMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
     const coreMaterial = new THREE.MeshBasicMaterial({ color: 0x82ffd7, toneMapped: false });
@@ -224,7 +331,9 @@ export class ObstacleManager {
     this.materials.push(...Object.values(surfaces), tailMaterial, coreMaterial, innerCoreMaterial);
 
     const counts: ReadonlyArray<readonly [ObstacleKind, number]> = [
-      ['asteroid', 18], ['ice', 16], ['comet', 14], ['satellite', 10], ['wreckage', 10], ['core', 14],
+      ['asteroid', 18], ['ice', 14], ['comet', 12], ['satellite', 10], ['wreckage', 10],
+      ['metallic-asteroid', 12], ['solar-crystal', 10], ['space-mine', 10], ['meteoroid', 10], ['ring-debris', 10],
+      ['core', 14],
     ];
     for (const [kind, count] of counts) {
       for (let i = 0; i < count; i++) {
@@ -238,9 +347,9 @@ export class ObstacleManager {
         object.add(solid);
         if (kind === 'core') {
           object.add(new THREE.Mesh(innerCoreGeometry, innerCoreMaterial));
-        } else if (kind === 'comet') {
-          const tail = new THREE.Mesh(tailGeometry, tailMaterial);
-          tail.name = 'comet-tail';
+        } else if (kind === 'comet' || kind === 'meteoroid') {
+          const tail = new THREE.Mesh(kind === 'meteoroid' ? magmaTailGeometry : tailGeometry, tailMaterial);
+          tail.name = kind === 'meteoroid' ? 'meteoroid-tail' : 'comet-tail';
           object.add(tail);
         }
         this.root.add(object);
@@ -258,8 +367,9 @@ export class ObstacleManager {
     this.wasPlaying = playing;
     if (!playing && !this.menuSeeded) {
       this.menuSeeded = true;
+      const previewKinds: ObstacleKind[] = ['core', 'asteroid', 'metallic-asteroid', 'ice', 'solar-crystal', 'comet', 'meteoroid', 'ring-debris', 'space-mine', 'satellite'];
       for (let i = 0; i < 16; i++) {
-        const item = this.spawn(i % 4 === 0 ? 'core' : i % 3 === 0 ? 'comet' : i % 3 === 1 ? 'ice' : 'asteroid');
+        const item = this.spawn(previewKinds[i % previewKinds.length]!);
         if (item) item.object.position.z = -185 + i * 9;
       }
     }
@@ -327,9 +437,18 @@ export class ObstacleManager {
         if (core) core.object.position.set(this.recoveryX, this.recoveryY, -65);
       } else {
         const roll = Math.random();
-        const cometChance = playing ? 0.08 + difficulty * 0.22 : 0.12;
-        const kind: ObstacleKind = roll < cometChance ? 'comet' : roll < 0.68 ? 'asteroid'
-          : roll < 0.78 ? 'satellite' : roll < 0.87 ? 'wreckage' : 'ice';
+        const cometChance = playing ? 0.08 + difficulty * 0.14 : 0.1;
+        const kind: ObstacleKind =
+          roll < cometChance ? 'comet'
+          : roll < 0.31 ? 'metallic-asteroid'
+          : roll < 0.39 ? 'meteoroid'
+          : roll < 0.58 ? 'asteroid'
+          : roll < 0.65 ? 'solar-crystal'
+          : roll < 0.71 ? 'space-mine'
+          : roll < 0.77 ? 'satellite'
+          : roll < 0.84 ? 'wreckage'
+          : roll < 0.91 ? 'ring-debris'
+          : 'ice';
         this.spawn(kind);
         if (Math.random() < 0.6) this.spawn('core');
       }
@@ -388,7 +507,11 @@ export class ObstacleManager {
     if (!nearest) return false;
     hitPosition.copy(nearest.object.position);
     if (impact && nearest.kind !== 'core') {
-      impact.kind = nearest.kind === 'satellite' || nearest.kind === 'wreckage' ? 'metal' : nearest.kind;
+      impact.kind =
+        nearest.kind === 'satellite' || nearest.kind === 'wreckage' || nearest.kind === 'metallic-asteroid' || nearest.kind === 'space-mine' || nearest.kind === 'ring-debris' ? 'metal'
+        : nearest.kind === 'solar-crystal' || nearest.kind === 'ice' ? 'ice'
+        : nearest.kind === 'meteoroid' ? 'asteroid'
+        : nearest.kind;
       impact.scale = nearest.scale;
     }
     this.recycle(nearest);
@@ -403,7 +526,7 @@ export class ObstacleManager {
       if (!item) continue;
       item.object.position.set(hazard.x, hazard.y, -110 + hazard.depth);
       item.scale = hazard.scale;
-      item.radius = hazard.scale * (hazard.kind === 'ice' || hazard.kind === 'comet' ? 0.6 : 0.84);
+      item.radius = hazard.scale * (hazard.kind === 'ice' || hazard.kind === 'comet' || hazard.kind === 'solar-crystal' || hazard.kind === 'meteoroid' ? 0.6 : 0.84);
       item.object.scale.setScalar(hazard.scale);
     }
     this.recoveryX = row.core.x;
@@ -466,7 +589,7 @@ export class ObstacleManager {
     } else {
       item.scale = kind === 'asteroid' ? random(0.65, 1.35) : random(0.8, 1.65);
       item.object.scale.setScalar(item.scale);
-      item.radius = item.scale * (kind === 'ice' || kind === 'comet' ? 0.6 : 0.84);
+      item.radius = item.scale * (kind === 'ice' || kind === 'comet' || kind === 'solar-crystal' || kind === 'meteoroid' ? 0.6 : 0.84);
       item.solid.rotation.set(random(0, Math.PI), random(0, Math.PI), random(0, Math.PI));
       item.spinX = random(-0.7, 0.7);
       item.spinY = random(-0.8, 0.8);

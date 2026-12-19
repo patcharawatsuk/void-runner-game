@@ -58,16 +58,33 @@ export class LeaderboardPanel {
   setLanguage(language: Language): void { this.language = language; this.render(); this.renderRows(); }
   private text(th: string, en: string): string { return this.language === 'th' ? th : en; }
 
+  private countryHint(): string {
+    const country = this.cloud.player?.country ?? 'ZZ';
+    if (this.cloud.countryDetecting) {
+      return this.text(`ประเทศ: กำลังตรวจสอบจาก IP… (ค่าสำรอง: ${country})`, `Country: Detecting from IP… (fallback: ${country})`);
+    }
+    switch (this.cloud.countrySource) {
+      case 'ip':
+        return this.text(`ประเทศจาก IP: ${country} · อาจต่างหากใช้ VPN หรือ proxy`, `Country from IP: ${country} · May differ if using a VPN or proxy`);
+      case 'timezone':
+        return this.text(`ประเทศจากเขตเวลา: ${country} · ค่าสำรองเมื่อตรวจจาก IP ไม่ได้`, `Country from timezone: ${country} · Fallback when IP lookup is unavailable`);
+      case 'locale':
+        return this.text(`ประเทศจากภาษาเบราว์เซอร์: ${country} · ค่าสำรองเมื่อตรวจจาก IP ไม่ได้`, `Country from browser locale: ${country} · Fallback when IP lookup is unavailable`);
+      default:
+        return this.text('ประเทศ: ไม่ทราบ (ZZ)', 'Country: Unknown (ZZ)');
+    }
+  }
+
   render(): void {
     el('player-title').textContent = this.text('ชื่อผู้เล่น · ไม่ต้องล็อกอิน', 'PLAYER NAME · NO SIGN-IN');
     el('name-label').textContent = this.text('ชื่อที่แสดงบนอันดับ (1–24 ตัวอักษร)', 'Public display name (1–24 characters)');
-    el('country-hint').textContent = this.text(`ประเทศจากภาษาเบราว์เซอร์: ${this.cloud.player?.country ?? 'ZZ'} · เป็นเพียงค่าประมาณ ไม่ใช่ตำแหน่งจริง`, `Country from browser locale: ${this.cloud.player?.country ?? 'ZZ'} · A hint, not your actual location`);
+    el('country-hint').textContent = this.countryHint();
     const status = this.text(...messages[this.cloud.status]);
     el('cloud-status').textContent = status; el('result-cloud-status').textContent = status;
     el('total-plays').textContent = `${this.text('จำนวนรอบที่เล่นรวม', 'TOTAL COMPLETED PLAYS')}: ${this.cloud.totalPlays?.toLocaleString(this.language) ?? '—'}`;
     el('show-leaderboard').textContent = this.text('ดูอันดับผู้เล่นทั้งหมด', 'View all player scores');
     el('leaderboard-title').textContent = this.text('อันดับคะแนนสูงสุด', 'LEADERBOARD');
-    el('leaderboard-note').textContent = this.text('เรียงคะแนนสูงสุดก่อน · ชื่อซ้ำได้ · ประเทศจากภาษาเบราว์เซอร์', 'Highest scores first · Names may repeat · Country inferred from browser locale');
+    el('leaderboard-note').textContent = this.text('เรียงคะแนนสูงสุดก่อน · ชื่อซ้ำได้ · ประเทศตรวจจาก IP (สำรองเขตเวลา/ภาษา)', 'Highest scores first · Names may repeat · Country detected from IP (timezone/locale fallback)');
     el('close-leaderboard').textContent = this.text('ปิด', 'Close');
     el('leaderboard-prev').textContent = this.text('ก่อนหน้า', 'Previous');
     el('leaderboard-next').textContent = this.text('ถัดไป', 'Next');

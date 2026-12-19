@@ -38,12 +38,12 @@ const { data, error } = await supabase.rpc('flight_score', {
   p_action: 'start',
   p_player_token: playerToken,
   p_name: displayName,
-  p_country: localeCountry ?? 'ZZ',
+  p_country: detectedCountry ?? 'ZZ',
 });
 ```
 
 - Names are Unicode-whitespace-trimmed, 1–24 PostgreSQL characters (code points, not grapheme clusters); control characters are rejected. Names need not be unique. Always render them as text, never HTML.
-- Country accepts an uppercase ISO 3166-1 alpha-2 code, or `ZZ` for unknown. Omitted/null country becomes `ZZ`; well-formed uppercase two-letter hints outside ISO (for example `XK`) normalize to `ZZ`. Malformed/lowercase values are rejected. The browser infers a **locale hint**, not IP geolocation, citizenship, or verified residence. The server cannot verify this hint.
+- Country accepts an uppercase ISO 3166-1 alpha-2 code, or `ZZ` for unknown. Omitted/null country becomes `ZZ`; well-formed uppercase two-letter hints outside ISO (for example `XK`) normalize to `ZZ`. Malformed/lowercase values are rejected. The frontend detects country from IP via `https://api.country.is/` (when Supabase is configured) with fallback to timezone and browser locale. It is still a client-supplied value that can differ behind VPN/proxy; the server cannot verify it.
 - Leaderboard pages contain at most **20** rows. Offset must be a nonnegative PostgreSQL integer (0–2,147,483,647); there is no smaller application cap. Sort is best score descending, then server `played_at` ascending, then a hidden deterministic tie-breaker. No private column is returned. Separate pages are live queries, not a frozen snapshot, so concurrent score changes can move rows between pages.
 - Leaderboard entries and `totalPlayers` include only tokens with at least one accepted finish; abandoned starts never appear, while completed zero-score runs do. `played_at` initially records registration internally and subsequently the last accepted finish, including a finish below the personal best; renaming/restarting alone does not change it.
 - `start` creates or updates the profile and replaces its single active run. Starts for one token must be at least **2 seconds** apart (`PT429` otherwise); the client should wait/retry rather than discard its secret. Starting does **not** increment plays. A replaced unfinished run cannot later finish.

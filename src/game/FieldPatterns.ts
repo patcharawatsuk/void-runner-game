@@ -1,13 +1,25 @@
-export type HazardKind = 'asteroid' | 'ice' | 'comet' | 'satellite' | 'wreckage';
-export type FieldPattern = 'scatter' | 'slalom' | 'ice-wave' | 'comet-fan' | 'salvage';
+export type HazardKind =
+  | 'asteroid'
+  | 'ice'
+  | 'comet'
+  | 'satellite'
+  | 'wreckage'
+  | 'metallic-asteroid'
+  | 'solar-crystal'
+  | 'space-mine'
+  | 'meteoroid'
+  | 'ring-debris';
+export type FieldPattern = 'scatter' | 'slalom' | 'ice-wave' | 'comet-fan' | 'salvage' | 'metal-belt' | 'kessler-ring';
 
-export const FIELD_PATTERNS: readonly FieldPattern[] = ['scatter', 'slalom', 'ice-wave', 'comet-fan', 'salvage'];
+export const FIELD_PATTERNS: readonly FieldPattern[] = ['scatter', 'slalom', 'ice-wave', 'comet-fan', 'salvage', 'metal-belt', 'kessler-ring'];
 export const FIELD_INFO: Record<FieldPattern, { name: string; hint: string }> = {
   scatter: { name: 'ROCK CLUSTERS', hint: 'หินกระจายหลายระดับ · อ่านช่องว่างใหม่' },
   slalom: { name: 'SLALOM BELT', hint: 'ช่องเลี้ยวไม่เป็นจังหวะ · ตามคอร์' },
-  'ice-wave': { name: 'ICE WAVES', hint: 'กลุ่มน้ำแข็งเยื้องแนว · ดูช่องผ่าน' },
-  'comet-fan': { name: 'COMET FAN', hint: 'ดาวหางต่างระยะ · หางไม่ทำความเสียหาย' },
+  'ice-wave': { name: 'ICE WAVES', hint: 'กลุ่มน้ำแข็งและผลึกอวกาศเยื้องแนว · ดูช่องผ่าน' },
+  'comet-fan': { name: 'COMET FAN', hint: 'ดาวหางและอุกกาบาตร้อนต่างระยะ · หางไม่ทำความเสียหาย' },
   salvage: { name: 'SALVAGE FIELD', hint: 'ซากยานกระจายไม่เป็นแถว · ยิงหรือหลบ' },
+  'metal-belt': { name: 'IRON BELT', hint: 'แถบอุกกาบาตโลหะชนิด M และอุกกาบาตลุกไหม้ · หลบหรือยิง' },
+  'kessler-ring': { name: 'KESSLER DEBRIS', hint: 'วงแหวนสถานีชำรุดและทุ่นเตือนโคจร · เฝ้าระวังเศษซาก' },
 };
 
 interface Point { x: number; y: number }
@@ -21,9 +33,11 @@ export interface FieldRow {
 const MATERIALS: Record<FieldPattern, readonly HazardKind[]> = {
   scatter: ['asteroid', 'asteroid', 'ice'],
   slalom: ['asteroid', 'asteroid', 'wreckage'],
-  'ice-wave': ['ice', 'ice', 'comet'],
-  'comet-fan': ['comet', 'comet', 'ice'],
+  'ice-wave': ['ice', 'ice', 'solar-crystal', 'comet'],
+  'comet-fan': ['comet', 'comet', 'meteoroid', 'ice'],
   salvage: ['satellite', 'wreckage', 'satellite', 'wreckage'],
+  'metal-belt': ['metallic-asteroid', 'metallic-asteroid', 'meteoroid', 'asteroid'],
+  'kessler-ring': ['ring-debris', 'space-mine', 'satellite', 'wreckage'],
 };
 
 function randomFor(seed: number, stream: number): () => number {

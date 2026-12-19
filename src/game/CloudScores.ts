@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { readPlayer, savePlayer, type PlayerIdentity } from './PlayerIdentity.ts';
+import { defaultTimeZone, detectFallbackCountry, fetchIpCountry, PLAYER_KEY, readPlayer, savePlayer, type CountrySource, type PlayerIdentity } from './PlayerIdentity.ts';
 
 export type CloudStatus = 'unconfigured' | 'loading' | 'ready' | 'starting' | 'saving' | 'saved' | 'offline' | 'rejected';
 export interface RunTicket { runId: string }
@@ -21,23 +21,58 @@ export class CloudScores {
   best = 0;
   totalPlays: number | null = null;
   status: CloudStatus = 'unconfigured';
+  countrySource: CountrySource = 'unknown';
+  countryDetecting = false;
   private pending: PendingResult | null = null;
   private readonly storage: Storage | null;
   private readonly listeners = new Set<() => void>();
+  private readonly countryPromise: Promise<void>;
   private disposed = false;
   private revision = 0;
 
-  constructor(client: SupabaseClient | null = configuredClient(), storage?: Storage | null, languages: readonly string[] = typeof navigator === 'undefined' ? ['en'] : navigator.languages) {
+  constructor(
+    client: SupabaseClient | null = configuredClient(),
+    storage?: Storage | null,
+    languages: readonly string[] = typeof navigator === 'undefined' ? ['en'] : navigator.languages,
+    resolveCountry: () => Promise<string | null> = () => fetchIpCountry(),
+    timeZone: string | undefined = defaultTimeZone(),
+  ) {
     this.client = client;
     try { this.storage = storage === undefined ? localStorage : storage; } catch { this.storage = null; }
-    this.player = this.storage ? readPlayer(this.storage, languages) : null;
+    this.player = this.storage ? readPlayer(this.storage, languages, undefined, timeZone) : null;
+    this.countrySource = this.player ? detectFallbackCountry(languages, timeZone).source : 'unknown';
     try {
       const saved = JSON.parse(this.storage?.getItem(PENDING_KEY) ?? 'null') as PendingResult | null;
       if (this.player && saved && typeof saved.ticket?.runId === 'string' && /^[a-f0-9-]{36}$/i.test(saved.ticket.runId) && Number.isSafeInteger(saved.score) && saved.score >= 0 && Number.isFinite(saved.seconds) && saved.seconds >= 0) this.pending = saved;
     } catch { /* Ignore corrupt local pending results; RPC still validates all submissions. */ }
     if (client) {
       this.status = 'loading';
+      if (this.player) {
+        this.countryDetecting = true;
+        this.countryPromise = this.resolveIpCountry(resolveCountry);
+      } else {
+        this.countryPromise = Promise.resolve();
+      }
       queueMicrotask(() => { if (this.pending) void this.retrySave(); else void this.loadBest(); });
+    } else {
+      this.countryPromise = Promise.resolve();
+    }
+  }
+
+  private async resolveIpCountry(resolveCountry: () => Promise<string | null>): Promise<void> {
+    try {
+      const raw = await resolveCountry();
+      if (this.disposed || !this.player || typeof raw !== 'string') return;
+      const code = raw.trim().toUpperCase();
+      if (/^[A-Z]{2}$/.test(code) && code !== 'ZZ') {
+        this.player.country = code;
+        this.countrySource = 'ip';
+        try { this.storage?.setItem(PLAYER_KEY, JSON.stringify(this.player)); } catch { /* Storage may be blocked. */ }
+      }
+    } catch { /* Fall back to timezone or browser locale country. */ }
+    finally {
+      this.countryDetecting = false;
+      this.emit();
     }
   }
 
@@ -92,6 +127,8 @@ export class CloudScores {
     this.revision++;
     this.status = 'starting'; this.emit();
     try {
+      await this.countryPromise;
+      if (this.disposed || !this.player) return null;
       const data = await this.invoke({ p_action: 'start', p_player_token: this.player.token, p_name: this.player.name, p_country: this.player.country });
       if (this.disposed) return null;
       if (typeof data.runId !== 'string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.runId)) throw new Error('invalid-run');
