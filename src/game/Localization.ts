@@ -20,11 +20,12 @@ export const controls = [
   ['Right click / WARP', 'วาร์ป 3 วินาที ใช้พลังงาน 50 (2 คอร์)', 'Warp for 3 seconds; costs 50 energy (2 cores)'],
   ['Esc / PAUSE', 'พักเกมเพื่ออ่านความรู้ · Esc อีกครั้งเพื่อเล่นต่อ', 'Pause to read facts; Esc again to resume'],
   ['Enter / Space', 'เริ่มจากหน้าเมนู หรือเล่นใหม่หลังจบรอบ', 'Launch from the menu or retry after a run'],
-  ['Touch', 'ลากนิ้วบังคับยาน อีกนิ้วกด FIRE ค้าง หรือแตะ WARP', 'Drag to steer; hold FIRE with another finger or tap WARP'],
+  ['Touch', 'แตะฝั่งซ้ายเพื่อเปิดจอย โยกค้างเพื่อเคลื่อนยาน ปล่อยเพื่อหยุด · อีกนิ้วกด FIRE ค้างหรือแตะ WARP · แนะนำแนวนอน', 'Touch the left half for a floating stick; hold off-center to fly, release to stop · Hold FIRE or tap WARP with another finger · Landscape recommended'],
 ] as const;
 
 // Only authored UI markup is used here; no player or remote content is interpreted as HTML.
 const copy: readonly [string, string, string][] = [
+  ['#rotate-hint', 'แนะนำแนวนอน · แตะฝั่งซ้ายแล้วโยกจอย อีกนิ้วกด FIRE ค้าง', 'Landscape recommended · Touch the left half to steer; hold FIRE with another finger'],
   ['.top-status', '● ระบบการบินพร้อมใช้งาน / เขต 07', '● FLIGHT SYSTEMS ONLINE / SECTOR 07'],
   ['.volume-control > span', 'ระดับเสียง', 'VOLUME'],
   ['.hero-copy > .eyebrow', '✦ สำรวจอวกาศไร้จุดสิ้นสุด · V.01', '✦ ENDLESS SPACE FLIGHT · V.01'],
@@ -38,7 +39,7 @@ const copy: readonly [string, string, string][] = [
   ['.orbit-label', 'กำลังเครื่องยนต์ <span>100%</span><i></i>', 'ENGINE OUTPUT <span>100%</span><i></i>'],
   ['.briefing-heading', '<span>เตรียมพร้อมก่อนบิน</span><span>03 แนวทาง ↙</span>', '<span>FLIGHT BRIEFING</span><span>03 DIRECTIVES ↙</span>'],
   ['.briefing-item:nth-child(1) h2', 'ควบคุมยาน', 'TAKE CONTROL'],
-  ['.briefing-item:nth-child(1) p', '<kbd>WASD</kbd> / ลูกศร · เลื่อนเมาส์ไม่ต้องคลิก · จอสัมผัสใช้ลากนิ้ว', '<kbd>WASD</kbd> / arrows · Move mouse (no click) · Drag on touch'],
+  ['.briefing-item:nth-child(1) p', '<kbd>WASD</kbd> / ลูกศร · เลื่อนเมาส์ · จอสัมผัสแตะฝั่งซ้ายแล้วโยกจอยค้าง ปล่อยเพื่อหยุด', '<kbd>WASD</kbd> / arrows · Move mouse · Touch the left half and hold the stick to steer; release to stop'],
   ['.briefing-item:nth-child(2) h2', 'หาเส้นทางของคุณ', 'FIND YOUR FLOW'],
   ['.briefing-item:nth-child(2) p', 'ต่อคอมโบภายใน 5 วินาที · ตามคอร์ผ่านหิน ผลึก อุกกาบาตโลหะ ดาวหาง และซากโคจร', 'Chain actions within 5s · Follow cores through rocks, crystals, metal asteroids, comets and orbital debris'],
   ['.briefing-item:nth-child(3) h2', 'ยิงและหลบหนี', 'FIRE & ESCAPE'],
@@ -74,7 +75,7 @@ const copy: readonly [string, string, string][] = [
   ['#pause-screen .eyebrow', 'หยุดการเดินทางชั่วคราว', 'NAVIGATION ON HOLD'],
   ['#pause-title', 'พัก<span>การบิน</span>', 'FLIGHT <span>PAUSED.</span>'],
   ['#pause-screen .over-card > p:first-of-type', 'หยุดเวลาไว้แล้ว · อ่านได้โดยไม่ต้องหลบสิ่งกีดขวาง', 'Time is paused · Read without dodging obstacles'],
-  ['.reading-card > small', 'ภาพและเส้นทางเป็นการจำลองเชิงศิลป์ ไม่ใช่มาตราส่วนจริง', 'Artistic scenes and cinematic route; not to scale'],
+  ['.reading-card > small, [data-reading-disclaimer]', 'ภาพและเส้นทางเป็นการจำลองเชิงศิลป์ ไม่ใช่มาตราส่วนจริง', 'Artistic scenes and cinematic route; not to scale'],
   ['#continue', 'เล่นต่อ <span class="button-arrow">→</span>', 'CONTINUE <span class="button-arrow">→</span>'],
   ['#exit-flight', 'กลับหน้าเริ่มต้น', 'EXIT TO MENU'],
   ['.pause-note', 'ออกเพื่อจบรอบปัจจุบันและกลับหน้าเริ่มต้น · เก็บคะแนนสูงสุดไว้', 'End this run and return to the menu · Your best score is saved'],
@@ -102,7 +103,10 @@ export function applyLanguage(language: Language): void {
   document.documentElement.lang = language;
   document.title = language === 'th' ? 'VOIDRUNNER — สู่ขอบฟ้าจักรวาล' : 'VOIDRUNNER — Beyond the edge';
   for (const [selector, th, en] of copy) {
-    document.querySelectorAll(selector).forEach(node => { node.innerHTML = language === 'th' ? th : en; });
+    const target = document.documentElement.classList.contains('single-screen')
+      ? selector.replace(/\.briefing-item:nth-child\((\d)\)/, '.briefing-item[data-directive="$1"]')
+      : selector;
+    document.querySelectorAll(target).forEach(node => { node.innerHTML = language === 'th' ? th : en; });
   }
   for (const [selector, th, en] of labels) {
     document.querySelectorAll(selector).forEach(node => node.setAttribute('aria-label', language === 'th' ? th : en));

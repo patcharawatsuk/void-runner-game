@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { SkillCombo } from './SkillCombo.ts';
 import { EncounterDirector } from './EncounterDirector.ts';
-import { ObstacleManager } from './ObstacleManager.ts';
+import { ObstacleManager, ObstacleUpdate } from './ObstacleManager.ts';
 import { AlienRaiders } from './AlienRaiders.ts';
 import { HorizonTransit } from './HorizonTransit.ts';
 import { FLIGHT_SCORE_KEY, readBest } from './rules.ts';
@@ -91,6 +91,33 @@ function fixture() {
   const root = scene.getObjectByName('pooled-obstacles')!;
   return { scene, manager, player, root };
 }
+
+test('reusable collision outputs keep warp and normal pickups independent and clear stale results', () => {
+  const { manager, player, root } = fixture();
+  const phased = new ObstacleUpdate();
+  const normal = new ObstacleUpdate();
+  manager.setEncounter('recovery', 0);
+  manager.update(2.3, 0, player);
+  const core = root.children.find(child => child.visible && child.name === 'core')!;
+  core.position.copy(player);
+  assert.equal(manager.update(0.01, 0, player, true, true, phased), phased);
+  assert.equal(phased.pickups.length, 1);
+  const pickup = phased.pickups[0]!;
+  manager.update(0, 0, player, false, true, normal);
+  assert.equal(normal.pickups.length, 0);
+  assert.equal(phased.pickups[0], pickup);
+  manager.update(1.8, 0, player, false, true, normal);
+  root.children.find(child => child.visible && child.name === 'core')!.position.copy(player);
+  manager.update(0.01, 0, player, true, true, phased);
+  assert.equal(phased.pickups[0], pickup, 'reuse the pickup vector, not a new snapshot');
+  phased.crashed = true;
+  phased.nearMisses = 5;
+  manager.update(0, 0, player, true, true, phased);
+  assert.equal(phased.pickups.length, 0);
+  assert.equal(phased.crashed, false);
+  assert.equal(phased.nearMisses, 0);
+  manager.dispose();
+});
 
 test('every field pattern reuses the pool, reserves a core path and drains before recovery', () => {
   const { manager, player, root } = fixture();

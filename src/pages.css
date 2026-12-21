@@ -1,0 +1,141 @@
+#cover-screen {
+  position: absolute; z-index: 2;
+  inset: max(76px, calc(env(safe-area-inset-top) + 64px)) max(18px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  display: flex; align-items: center; pointer-events: none;
+}
+.cover-copy { width: 52%; max-width: 650px; }
+.cover-eyebrow { color: #b4d5df; font: 12px/1.4 monospace; letter-spacing: 2px; margin: 0 0 16px; }
+.single-screen #cover-title { font: 900 clamp(36px, 6.5vw, 100px)/1.06 system-ui, sans-serif; letter-spacing: -2px; margin: 0; }
+.single-screen #cover-title span { color: var(--lime); }
+.single-screen .cover-description { white-space: pre-line; font: 16px/1.6 system-ui, sans-serif; color: #c5d9e1; margin: 20px 0; }
+#enter-menu { pointer-events: auto; min-height: 48px; }
+.cover-ship-label { position: absolute; right: 8%; bottom: 12%; font: 12px/1.5 monospace; color: #b8ddd7; letter-spacing: 2px; }
+.page-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#back-to-cover { min-height: 44px; padding: 6px 12px; border: 1px solid #52778b; border-radius: 5px; background: #112b3c; color: #deedf4; font-size: 14px; }
+@media (max-height: 500px) {
+  #cover-screen { top: max(58px, calc(env(safe-area-inset-top) + 48px)); }
+  .single-screen #cover-title { font-size: clamp(30px, 6vw, 52px); line-height: 1.05; }
+  .cover-eyebrow { font-size: 10px; margin-bottom: 8px; letter-spacing: 1px; }
+  .single-screen .cover-description { font-size: 13px; line-height: 1.4; margin: 12px 0; }
+  #enter-menu { min-width: 0; min-height: 44px; padding: 8px 16px; font-size: 14px; }
+  .cover-ship-label { right: 5%; bottom: 8%; font-size: 10px; }
+}
+@media (orientation: portrait) {
+  .single-screen .touch-device #cover-screen { top: 132px; }
+  .cover-copy { width: 85%; align-self: flex-start; margin-top: 8%; }
+  .single-screen #cover-title { font-size: clamp(34px, 10vw, 64px); }
+  .cover-ship-label { right: 3%; bottom: 12%; }
+}
+
+html.single-screen, .single-screen body { width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; }
+.single-screen #app, .single-screen #app:not(.playing), .single-screen #app.playing { width: 100%; height: 100dvh; min-height: 0; overflow: hidden; }
+.single-screen #viewport { position: absolute; inset: 0; height: 100%; }
+.single-screen .footer, .single-screen .ship-display { display: none; }
+.single-screen .topbar { height: 64px; top: 0; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); padding: env(safe-area-inset-top) 0 0; align-items: center; }
+.single-screen .topbar .brand { margin: 0; }
+.single-screen .topbar .volume-control { position: static; }
+.single-screen .top-status { display: none; }
+.single-screen #menu, .single-screen #pause-screen, .single-screen #game-over {
+  position: absolute; inset: 72px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  width: auto; height: auto; min-height: 0; margin: 0; padding: 16px;
+  display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 10px;
+  overflow: hidden; pointer-events: auto; touch-action: manipulation;
+  background: #07131de8; border: 1px solid #426071; border-radius: 10px;
+}
+.single-screen #pause-screen { z-index: 12; backdrop-filter: none; }
+.single-screen #game-over { z-index: 11; backdrop-filter: none; }
+.single-screen .page-heading h1, .single-screen .page-heading h2 { font: 750 clamp(20px, 3vw, 36px)/1.2 system-ui, sans-serif; letter-spacing: 0; margin: 0; }
+.single-screen .page-heading br { display: none; }
+.single-screen .page-heading h1 span::before { content: ' '; }
+.page-tabs { display: flex; gap: 6px; min-width: 0; }
+.page-tabs button, .page-navigation button { min-height: 44px; padding: 6px 12px; color: #deedf4; background: #112b3c; border: 1px solid #52778b; border-radius: 5px; font: 14px/1.3 system-ui, sans-serif; }
+.page-tabs button { flex: 1; min-width: 0; }
+.page-tabs button[aria-selected="true"] { color: #eaffc4; background: #294427; border-color: var(--lime); }
+.page-body, .page-panel { min-width: 0; min-height: 0; height: 100%; }
+.page-panel { display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+.page-actions { display: flex; justify-content: center; gap: 10px; }
+.single-screen .page-actions button { min-height: 44px; height: auto; margin: 0; padding: 8px 16px; min-width: 0; max-width: 100%; font: 600 15px/1.3 system-ui, sans-serif; }
+.single-screen #show-leaderboard { background: #142e3d; color: #d8edf5; border: 1px solid #52778b; }
+.single-screen .player-panel { width: 100%; max-width: 640px; margin: 0; padding: 12px; align-self: center; }
+.single-screen .player-panel h2 { font-size: 18px; margin: 0 0 6px; }
+.single-screen .player-panel label { font-size: 14px; gap: 4px; }
+.single-screen .player-panel input { font-size: 16px; min-height: 44px; padding: 6px 10px; }
+.single-screen .personal-best { align-self: center; margin: 0; }
+.single-screen .personal-best strong { font-size: 24px; }
+.single-screen .profile-page { align-items: center; text-align: center; }
+.single-screen .profile-page p { margin: 0; font: 14px/1.5 system-ui, sans-serif; }
+.single-screen #total-plays { font-size: 16px; }
+.single-screen .page-panel .player-actions { margin: 0; }
+.single-screen .page-panel .player-actions button { min-height: 44px; font-size: 14px; padding: 6px 10px; }
+.paged-guide, .intro-pages { display: flex; flex-direction: column; justify-content: center; gap: 12px; height: 100%; min-height: 0; }
+.guide-body { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.guide-body h3 { color: var(--lime); font-size: 20px; margin: 0 0 8px; }
+.guide-body p, .single-screen .intro-pages p { font: 16px/1.6 system-ui, sans-serif; margin: 0; max-width: none; }
+.page-navigation { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
+.page-navigation span { font-size: 14px; white-space: nowrap; }
+.page-navigation button:disabled { opacity: .4; }
+.single-screen .intro-pages .briefing-item { border: 0; padding: 0!important; flex: 1; align-items: center; }
+.single-screen .intro-pages .hero-description { flex: 1; align-content: center; }
+.single-screen .intro-pages h2 { font-size: 18px; }
+.single-screen .reading-card { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: 8px; padding: 0; margin: 0; border: 0; background: none; height: 100%; min-height: 0; }
+.single-screen .reading-card h3 { margin: 0; font: 600 18px/1.3 system-ui, sans-serif; }
+.single-screen .reading-card .micro-label { font-size: 12px; line-height: 1.3; }
+.reader-page { min-height: 0; height: 100%; }
+.reader-text { margin: 0; font: 16px/1.6 system-ui, sans-serif; overflow-wrap: anywhere; }
+.single-screen .page-panel > small, .single-screen .page-panel > p { font: 16px/1.6 system-ui, sans-serif; margin: 0; }
+.single-screen .final-stats { margin: 0; gap: 18px; flex-wrap: wrap; }
+.single-screen .final-stats strong { font-size: 24px; margin-top: 4px; }
+.single-screen .record-badge { margin: 0; text-align: center; }
+.single-screen .run-summary { margin: 0; gap: 8px; grid-template-columns: repeat(3, 1fr); }
+.single-screen .run-summary > div { padding: 8px; }
+.single-screen .run-summary dt { font-size: 13px; }
+.single-screen .run-summary dd { font-size: 20px; margin: 4px 0 0; }
+.single-screen .result-cloud { width: 100%; }
+.single-screen .result-cloud-status { margin: 0 0 8px; font-size: 14px; }
+.single-screen .page-panel .language-control { justify-content: center; }
+.single-screen #leaderboard { overflow: auto; overscroll-behavior: contain; max-height: 90dvh; }
+@media (min-width: 1000px) and (min-height: 650px) {
+  .single-screen #menu, .single-screen #pause-screen, .single-screen #game-over { left: max(24px, calc((100vw - 960px) / 2)); right: max(24px, calc((100vw - 960px) / 2)); top: 90px; bottom: 32px; padding: 24px; }
+}
+@media (max-height: 500px) {
+  .single-screen .topbar { height: 48px; }
+  .single-screen .topbar .volume-control { display: none; }
+  .single-screen #menu, .single-screen #pause-screen, .single-screen #game-over { top: 54px; padding: 8px 12px; gap: 6px; }
+  .single-screen .page-heading h1, .single-screen .page-heading h2 { font-size: 20px; }
+  .page-tabs button, .page-navigation button { padding: 4px 8px; }
+  .page-panel { gap: 6px; }
+  .single-screen .launch-page { flex-direction: row; align-items: center; gap: 24px; }
+  .single-screen .player-panel { padding: 0; border: 0; background: none; max-width: 480px; }
+  .single-screen .player-panel h2 { display: none; }
+  .single-screen .personal-best { min-width: 0; flex-shrink: 0; gap: 6px; }
+  .single-screen .personal-best .best-unit { display: none; }
+  .single-screen .launch-page .player-panel { min-width: 0; }
+  .single-screen .reading-card { gap: 4px; }
+  .single-screen .reading-card h3 { font-size: 15px; }
+  .single-screen .reading-card .micro-label { display: none; }
+  .single-screen .reading-card { grid-template-rows: auto minmax(0, 1fr) auto; }
+  .guide-body h3 { font-size: 16px; margin-bottom: 4px; }
+  .guide-body p, .single-screen .intro-pages p, .single-screen .page-panel > p { font-size: 14px; line-height: 1.4; }
+  .paged-guide, .intro-pages { gap: 4px; }
+  .single-screen .run-summary { gap: 4px; }
+  .single-screen .run-summary > div { padding: 4px; }
+  .single-screen .run-summary dd { margin: 0; }
+}
+@media (max-width: 500px) {
+  .single-screen .topbar .brand { font-size: 10px; }
+  .single-screen .topbar .volume-control { display: none; }
+  .single-screen .topbar .sound-controls { gap: 4px; }
+  .single-screen .topbar .brand-dot { display: none; }
+  .single-screen .page-actions button { font-size: 13px; padding: 6px 10px; }
+  .page-tabs button { font-size: 12px; padding: 4px; }
+  .single-screen .run-summary { grid-template-columns: repeat(2, 1fr); }
+}
+@media (max-height: 360px) {
+  .single-screen .page-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .single-screen #menu, .single-screen #pause-screen, .single-screen #game-over { grid-template-rows: auto minmax(0, 1fr) auto; }
+}
+@media (orientation: portrait) {
+  .single-screen .touch-device #rotate-hint { position: absolute; font-size: 12px; padding: max(4px, env(safe-area-inset-top)) 12px 4px; }
+  .single-screen .touch-device .topbar { top: 52px; }
+  .single-screen .touch-device #menu, .single-screen .touch-device #pause-screen, .single-screen .touch-device #game-over { top: 120px; }
+}

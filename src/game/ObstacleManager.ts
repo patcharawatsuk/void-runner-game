@@ -280,6 +280,26 @@ interface PooledObstacle {
   passProtected: boolean;
 }
 
+/** Reusable output; pickup positions remain valid until this buffer is used again. */
+export class ObstacleUpdate {
+  crashed = false;
+  nearMisses = 0;
+  readonly pickups: THREE.Vector3[] = [];
+  private readonly positions = Array.from({ length: 14 }, () => new THREE.Vector3());
+
+  reset(): void {
+    this.crashed = false;
+    this.nearMisses = 0;
+    this.pickups.length = 0;
+  }
+
+  collect(x: number, y: number, z: number): void {
+    const index = this.pickups.length;
+    const position = this.positions[index] ?? (this.positions[index] = new THREE.Vector3());
+    this.pickups.push(position.set(x, y, z));
+  }
+}
+
 const PLAYER_RADIUS = 0.4;
 const SAFE_SECONDS = 2;
 const ROCK_KINDS = new Set<ObstacleKind>(['asteroid', 'ice', 'metallic-asteroid', 'meteoroid']);
@@ -493,8 +513,9 @@ export class ObstacleManager {
     this.reset();
   }
 
-  update(dt: number, speed: number, playerPosition: THREE.Vector3 | null, phased = false, allowNearMiss = true): { crashed: boolean; pickups: THREE.Vector3[]; nearMisses: number } {
-    const result = { crashed: false, pickups: [] as THREE.Vector3[], nearMisses: 0 };
+  update(dt: number, speed: number, playerPosition: THREE.Vector3 | null, phased = false, allowNearMiss = true, output?: ObstacleUpdate): { crashed: boolean; pickups: THREE.Vector3[]; nearMisses: number } {
+    output?.reset();
+    const result = output ?? { crashed: false, pickups: [] as THREE.Vector3[], nearMisses: 0 };
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) return result;
     const playing = playerPosition !== null;
     if (playing && !this.wasPlaying) this.reset();
@@ -556,7 +577,8 @@ export class ObstacleManager {
         const hitRadius = item.kind === 'core' ? 1.35 : item.radius + PLAYER_RADIUS;
         if (distanceSquared <= hitRadius * hitRadius) {
           if (item.kind === 'core') {
-            result.pickups.push(new THREE.Vector3(position.x, position.y, playerPosition.z));
+            if (output) output.collect(position.x, position.y, playerPosition.z);
+            else result.pickups.push(new THREE.Vector3(position.x, position.y, playerPosition.z));
             this.recycle(item);
           } else if (!phased) {
             result.crashed = true;
@@ -696,10 +718,13 @@ export class ObstacleManager {
         const child = this.childFragmentPool.find(item => !item.active && item.kind === nearest.kind);
         if (!child) break;
         const angle = index * Math.PI * 2 / fragmentCount;
-        const offset = new THREE.Vector3(Math.cos(angle) * nearest.scale * 0.34, Math.sin(angle) * nearest.scale * 0.34, (index % 2 ? -1 : 1) * nearest.scale * 0.16);
         child.active = true;
         child.object.visible = true;
-        child.object.position.copy(nearest.object.position).add(offset);
+        child.object.position.set(
+          nearest.object.position.x + Math.cos(angle) * nearest.scale * 0.34,
+          nearest.object.position.y + Math.sin(angle) * nearest.scale * 0.34,
+          nearest.object.position.z + (index % 2 ? -1 : 1) * nearest.scale * 0.16,
+        );
         child.object.rotation.set(0, 0, 0);
         child.scale = fragmentScale;
         child.object.scale.setScalar(fragmentScale);

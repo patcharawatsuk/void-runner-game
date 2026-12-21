@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#050510" />
     <meta name="description" content="Voidrunner — a procedural 3D endless flight through the unknown." />
     <link rel="stylesheet" href="/src/style.css" />
@@ -17,12 +17,16 @@
     <link rel="stylesheet" href="/src/localization.css" />
     <link rel="stylesheet" href="/src/leaderboard.css" />
     <link rel="stylesheet" href="/src/typography.css" />
+    <link rel="stylesheet" href="/src/mobile.css" />
+    <link rel="stylesheet" href="/src/pages.css" />
     <title>VOIDRUNNER — Beyond the edge</title>
   </head>
   <body>
     <div id="app">
       <div id="viewport" aria-label="3D space flight game"></div>
       <div class="vignette"></div>
+      <div id="touch-joystick" aria-hidden="true" hidden><span id="joystick-knob"></span></div>
+      <p id="rotate-hint" role="status">Rotate your phone for landscape play · Drag to steer; hold FIRE with another finger</p>
       <header class="topbar">
         <a class="brand" href="./" aria-label="Voidrunner home"><span class="brand-mark">V<span></span></span> VOIDRUNNER<span class="brand-dot">®</span></a>
         <div class="top-status"><span class="status-dot"></span> FLIGHT SYSTEMS ONLINE <span class="divider">/</span> SECTOR 07</div>

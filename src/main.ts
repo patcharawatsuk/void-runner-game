@@ -1,9 +1,12 @@
 import { readLanguage, applyLanguage } from './game/Localization';
 import { Game } from './game/Game';
+import { ScreenPages } from './game/ScreenPages';
 
 let game: Game | undefined;
+let pages: ScreenPages | undefined;
 try {
-  game = new Game();
+  pages = new ScreenPages();
+  game = new Game(pages);
 } catch (error: unknown) {
   console.error('Unable to initialize flight systems:', error);
   const notice = document.getElementById('error');
@@ -18,5 +21,5 @@ try {
   }
 }
 
-if (import.meta.hot) import.meta.hot.dispose(() => game?.dispose());
-window.addEventListener('pagehide', event => { if (!event.persisted) game?.dispose(); });
+if (import.meta.hot) import.meta.hot.dispose(() => { game?.dispose(); pages?.dispose(); });
+window.addEventListener('pagehide', event => { if (!event.persisted) { game?.dispose(); pages?.dispose(); } });

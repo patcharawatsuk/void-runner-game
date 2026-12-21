@@ -16,6 +16,27 @@ function advance(dust: NebulaDust, seconds: number, speed = 28, player = new THR
   for (let frame = 0; frame < Math.round(seconds * 60); frame++) dust.update(1 / 60, speed, player);
 }
 
+test('quiet gaps skip GPU uploads without delaying the next dust pocket', () => {
+  const { dust, mesh } = setup();
+  const position = mesh.geometry.getAttribute('dustPosition') as THREE.InstancedBufferAttribute;
+  const opacity = mesh.geometry.getAttribute('dustOpacity') as THREE.InstancedBufferAttribute;
+  const initialPosition = position.version;
+  const initialOpacity = opacity.version;
+  advance(dust, 0.5);
+  assert.equal(position.version, initialPosition);
+  assert.equal(opacity.version, initialOpacity);
+  advance(dust, 1);
+  assert.equal(mesh.visible, true);
+  assert.ok(position.version > initialPosition);
+  advance(dust, 5);
+  const expiredPosition = position.version;
+  const expiredOpacity = opacity.version;
+  advance(dust, 0.5);
+  assert.equal(position.version, expiredPosition);
+  assert.equal(opacity.version, expiredOpacity);
+  dust.dispose();
+});
+
 test('first pocket is early, later pockets leave quiet gaps and reuse bounded buffers', () => {
   const { dust, mesh, positions, opacity } = setup();
   assert.equal(mesh.visible, false);

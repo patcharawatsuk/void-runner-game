@@ -85,6 +85,7 @@ export class NebulaDust {
   update(dt: number, speed: number, player: THREE.Vector3): void {
     if (this.disposed || !Number.isFinite(dt) || dt <= 0
       || !Number.isFinite(player.x) || !Number.isFinite(player.y) || !Number.isFinite(player.z)) return;
+    const hadActive = this.active > 0;
     const elapsed = Math.min(dt, 0.1);
     const flightSpeed = Number.isFinite(speed) ? Math.min(1000, Math.max(0, speed)) : 0;
     // Short bounded steps keep fast-moving dust inside the ship's influence long enough to react.
@@ -96,11 +97,13 @@ export class NebulaDust {
         this.spawnPatch(flightSpeed, player);
         this.untilPatch = 8 + this.random() * 4;
       }
-      this.advance(step, flightSpeed, player);
+      if (this.active > 0) this.advance(step, flightSpeed, player);
     }
     this.mesh.visible = this.active > 0;
-    this.positionAttribute.needsUpdate = true;
-    this.opacityAttribute.needsUpdate = true;
+    if (hadActive || this.active > 0) {
+      this.positionAttribute.needsUpdate = true;
+      this.opacityAttribute.needsUpdate = true;
+    }
   }
 
   /** Clear the pool and replay the early first pocket without touching gameplay randomness. */

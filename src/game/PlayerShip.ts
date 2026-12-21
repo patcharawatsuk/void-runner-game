@@ -114,6 +114,10 @@ export class PlayerShip {
     this.target.y = clampAxis(this.target.y + y / normalization * dt * 9, FLIGHT_BOUNDS.y);
   }
 
+  stopSteering(): void {
+    this.target.set(this.group.position.x, this.group.position.y);
+  }
+
   pointAt(x: number, y: number): void {
     this.target.set(clampAxis(x, FLIGHT_BOUNDS.x), clampAxis(y, FLIGHT_BOUNDS.y));
   }
