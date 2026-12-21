@@ -10,6 +10,7 @@ export class Particles {
   private readonly material = new THREE.PointsMaterial({ size: 0.15, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
   private readonly points: THREE.Points;
   private cursor = 0;
+  private disposed = false;
 
   constructor(scene: THREE.Scene) {
     this.geometry.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
@@ -20,15 +21,17 @@ export class Particles {
     this.reset();
   }
 
-  burst(position: THREE.Vector3, crash = false): void {
-    const color = new THREE.Color(crash ? 0xff8050 : 0xc7ff5e);
-    for (let n = 0; n < (crash ? 110 : 32); n++) {
+  burst(position: THREE.Vector3, crash = false, tint?: THREE.ColorRepresentation): void {
+    if (this.disposed) return;
+    const color = new THREE.Color(tint ?? (crash ? 0xff8050 : 0xc7ff5e));
+    const count = crash ? 42 : 24;
+    for (let n = 0; n < count; n++) {
       const index = this.cursor++ % this.count;
       const offset = index * 3;
       this.positions.set([position.x, position.y, position.z], offset);
-      for (let axis = 0; axis < 3; axis++) this.velocities[offset + axis] = (Math.random() - 0.5) * (crash ? 15 : 7);
+      for (let axis = 0; axis < 3; axis++) this.velocities[offset + axis] = (Math.random() - 0.5) * (crash ? 10 : 7);
       this.colors.set([color.r, color.g, color.b], offset);
-      this.life[index] = 0.5 + Math.random() * 0.7;
+      this.life[index] = 0.35 + Math.random() * 0.5;
     }
     this.geometry.getAttribute('color').needsUpdate = true;
   }
@@ -56,6 +59,7 @@ export class Particles {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.points.removeFromParent();
     this.geometry.dispose();
     this.material.dispose();

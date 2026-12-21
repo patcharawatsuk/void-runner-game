@@ -8,10 +8,14 @@ export type HazardKind =
   | 'solar-crystal'
   | 'space-mine'
   | 'meteoroid'
-  | 'ring-debris';
-export type FieldPattern = 'scatter' | 'slalom' | 'ice-wave' | 'comet-fan' | 'salvage' | 'metal-belt' | 'kessler-ring';
+  | 'ring-debris'
+  | 'rocket-stage'
+  | 'collision-debris'
+  | 'astronaut-equipment'
+  | 'micro-debris';
+export type FieldPattern = 'scatter' | 'slalom' | 'ice-wave' | 'comet-fan' | 'salvage' | 'metal-belt' | 'kessler-ring' | 'orbital-debris';
 
-export const FIELD_PATTERNS: readonly FieldPattern[] = ['scatter', 'slalom', 'ice-wave', 'comet-fan', 'salvage', 'metal-belt', 'kessler-ring'];
+export const FIELD_PATTERNS: readonly FieldPattern[] = ['scatter', 'slalom', 'ice-wave', 'comet-fan', 'salvage', 'metal-belt', 'kessler-ring', 'orbital-debris'];
 export const FIELD_INFO: Record<FieldPattern, { name: string; hint: string }> = {
   scatter: { name: 'ROCK CLUSTERS', hint: 'หินกระจายหลายระดับ · อ่านช่องว่างใหม่' },
   slalom: { name: 'SLALOM BELT', hint: 'ช่องเลี้ยวไม่เป็นจังหวะ · ตามคอร์' },
@@ -20,6 +24,7 @@ export const FIELD_INFO: Record<FieldPattern, { name: string; hint: string }> = 
   salvage: { name: 'SALVAGE FIELD', hint: 'ซากยานกระจายไม่เป็นแถว · ยิงหรือหลบ' },
   'metal-belt': { name: 'IRON BELT', hint: 'แถบอุกกาบาตโลหะชนิด M และอุกกาบาตลุกไหม้ · หลบหรือยิง' },
   'kessler-ring': { name: 'KESSLER DEBRIS', hint: 'วงแหวนสถานีชำรุดและทุ่นเตือนโคจร · เฝ้าระวังเศษซาก' },
+  'orbital-debris': { name: 'ORBITAL DEBRIS', hint: 'ดาวเทียมปลดระวาง · ชิ้นส่วนจรวด · เศษชนและระเบิด · อุปกรณ์หลุดมือ · เศษเล็กความเร็วสูง' },
 };
 
 interface Point { x: number; y: number }
@@ -38,6 +43,7 @@ const MATERIALS: Record<FieldPattern, readonly HazardKind[]> = {
   salvage: ['satellite', 'wreckage', 'satellite', 'wreckage'],
   'metal-belt': ['metallic-asteroid', 'metallic-asteroid', 'meteoroid', 'asteroid'],
   'kessler-ring': ['ring-debris', 'space-mine', 'satellite', 'wreckage'],
+  'orbital-debris': ['satellite', 'rocket-stage', 'collision-debris', 'astronaut-equipment', 'micro-debris'],
 };
 
 function randomFor(seed: number, stream: number): () => number {
@@ -106,14 +112,16 @@ export function fieldRow(pattern: FieldPattern, row: number, originX: number, se
       x = center.x + Math.cos(arc) * radius;
       y = center.y + Math.sin(arc) * radius * 0.65;
     }
+    const kind = MATERIALS[pattern][Math.floor(random() * MATERIALS[pattern].length)]!;
     const scale = 0.65 + random() * 0.65;
-    const depth = (random() - 0.5) * 16;
     if (Math.abs(x) > 6.2 || Math.abs(y) > 3.3) continue;
     const point = { x, y };
     if (distanceToSegment(point, previous, core) < scale + 1.25 || distanceToSegment(point, core, next) < scale + 1.25) continue;
     if (hazards.some(other => Math.hypot(x - other.x, y - other.y) < scale + other.scale + 0.15)) continue;
-    const materials = MATERIALS[pattern];
-    const kind = materials[Math.floor(random() * materials.length)]!;
+    const slot = hazards.length;
+    const layer = targetCount > 1 ? (slot / (targetCount - 1)) * 2 - 1 : 0;
+    const stagger = (random() - 0.5) * 2;
+    const depth = layer * 17 + stagger;
     hazards.push({ kind, x, y, depth, scale });
   }
   return { core, interval, hazards };

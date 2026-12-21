@@ -5,9 +5,14 @@ export class PlayerShip {
   readonly group = new THREE.Group();
   private readonly target = new THREE.Vector2();
   private readonly flames: THREE.Mesh[] = [];
+  private readonly plumes: THREE.Mesh[] = [];
+  private readonly engineCores: THREE.Mesh[] = [];
   private readonly exhaust = new THREE.Group();
   private readonly engineLight = new THREE.PointLight(0x58ffcb, 9, 7);
+  private readonly normalEngineColor = new THREE.Color(0x62ffdb);
+  private readonly warpEngineColor = new THREE.Color(0xff2525);
   private clock = 0;
+  private warping = false;
 
   constructor(scene: THREE.Scene) {
     const hull = new THREE.MeshStandardMaterial({ color: 0x647c86, metalness: 0.8, roughness: 0.32, flatShading: true });
@@ -49,17 +54,24 @@ export class PlayerShip {
       nozzle.position.set(side * 0.78, -0.05, 2.0);
       this.group.add(nozzle);
       const core = new THREE.Mesh(new THREE.CircleGeometry(0.2, 12), cyan);
+      core.name = `player-engine-core-${side}`;
       core.position.set(side * 0.78, -0.05, 2.04);
       this.group.add(core);
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.21, 2.4, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x62ffdb, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      this.engineCores.push(core);
+      const flameMaterial = new THREE.MeshBasicMaterial({ color: 0x62ffdb, transparent: true, opacity: 0.65, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.21, 2.4, 8, 1, true), flameMaterial);
+      flame.name = `player-engine-flame-${side}`;
       flame.rotation.x = Math.PI / 2;
       flame.position.set(side * 0.78, -0.05, 3.15);
       this.exhaust.add(flame);
       this.flames.push(flame);
-      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.35, 3.3, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0x37bea8, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      const plumeMaterial = new THREE.MeshBasicMaterial({ color: 0x37bea8, transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      const plume = new THREE.Mesh(new THREE.ConeGeometry(0.35, 3.3, 8, 1, true), plumeMaterial);
+      plume.name = `player-engine-plume-${side}`;
       plume.rotation.x = Math.PI / 2;
       plume.position.set(side * 0.78, -0.05, 3.45);
       this.exhaust.add(plume);
+      this.plumes.push(plume);
       const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.85, 1.0), hull);
       fin.position.set(side * 0.72, 0.47, 1.2);
       fin.rotation.z = side * -0.25;
@@ -77,6 +89,23 @@ export class PlayerShip {
     this.group.rotation.set(0, 0, 0);
     this.group.scale.setScalar(0.58);
     this.group.visible = true;
+    this.setWarp(false);
+  }
+
+  setWarp(active: boolean): void {
+    this.warping = active;
+    const color = active ? this.warpEngineColor : this.normalEngineColor;
+    for (const flame of this.flames) {
+      (flame.material as THREE.MeshBasicMaterial).color.copy(color);
+      (flame.material as THREE.MeshBasicMaterial).opacity = active ? 0.92 : 0.65;
+    }
+    for (const plume of this.plumes) {
+      (plume.material as THREE.MeshBasicMaterial).color.set(active ? 0xa81424 : 0x37bea8);
+      (plume.material as THREE.MeshBasicMaterial).opacity = active ? 0.42 : 0.12;
+    }
+    for (const core of this.engineCores) (core.material as THREE.MeshBasicMaterial).color.set(active ? 0xffa0a0 : 0x73ffe3);
+    this.engineLight.color.set(active ? 0xff2929 : 0x58ffcb);
+    this.engineLight.intensity = active ? 18 : 9;
   }
 
   steer(x: number, y: number, dt: number): void {
@@ -109,8 +138,13 @@ export class PlayerShip {
       this.group.rotation.x = THREE.MathUtils.damp(this.group.rotation.x, dy * 0.13 + 0.08, 7, dt);
       this.group.rotation.y = THREE.MathUtils.damp(this.group.rotation.y, -dx * 0.09, 7, dt);
     }
-    this.flames.forEach((flame, i) => { flame.scale.y = 0.9 + Math.sin(this.clock * 37 + i) * 0.12; });
-    this.engineLight.intensity = 8 + Math.sin(this.clock * 31) * 1.5;
+    this.flames.forEach((flame, i) => {
+      flame.scale.y = (this.warping ? 1.35 : 0.9) + Math.sin(this.clock * (this.warping ? 58 : 37) + i) * (this.warping ? 0.22 : 0.12);
+    });
+    this.plumes.forEach((plume, i) => {
+      plume.scale.y = (this.warping ? 1.28 : 1) + Math.sin(this.clock * 29 + i * 2) * 0.12;
+    });
+    this.engineLight.intensity = (this.warping ? 17 : 8) + Math.sin(this.clock * (this.warping ? 54 : 31)) * (this.warping ? 3 : 1.5);
   }
 
   dispose(): void {

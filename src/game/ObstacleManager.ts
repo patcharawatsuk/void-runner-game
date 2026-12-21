@@ -216,11 +216,59 @@ function cometTailGeometry(warm = false): THREE.BufferGeometry {
   return geometry;
 }
 
+function orbitalDebrisGeometry(kind: 'rocket-stage' | 'collision-debris' | 'astronaut-equipment' | 'micro-debris', variant: number): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (geometry: THREE.BufferGeometry, color: number, x = 0, y = 0, z = 0) => {
+    geometry.translate(x, y, z);
+    parts.push(painted(geometry, color));
+  };
+  if (kind === 'rocket-stage') {
+    const body = new THREE.CylinderGeometry(variant ? 0.32 : 0.4, 0.52, 1.65, 8, 1, true);
+    body.rotateX(Math.PI / 2);
+    add(body, variant ? 0xb8aa91 : 0xc5c8c5);
+    add(new THREE.CylinderGeometry(0.16, 0.2, 0.22, 8).rotateX(Math.PI / 2), 0x383f47, 0, 0, 0.8);
+    for (const side of [-1, 1]) {
+      const fin = new THREE.BoxGeometry(0.08, 0.55, 0.4);
+      fin.rotateZ(side * 0.35);
+      add(fin, 0xd67e45, side * 0.4, -0.45, 0.42);
+    }
+  } else if (kind === 'collision-debris') {
+    for (let i = 0; i < 5; i++) {
+      const chunk = new THREE.TetrahedronGeometry(0.3 + ((i + variant) % 3) * 0.08, 0);
+      chunk.rotateX(i * 0.71);
+      chunk.rotateZ(i * 1.13);
+      add(chunk, [0xa7b1bb, 0x786e62, 0xd0a64e, 0x58697b][(i + variant) % 4]!, Math.cos(i * 2.4) * 0.52, Math.sin(i * 2.4) * 0.43, ((i % 3) - 1) * 0.25);
+    }
+  } else if (kind === 'astronaut-equipment') {
+    const pack = new THREE.BoxGeometry(0.55, 0.68, 0.32);
+    pack.rotateZ(variant ? -0.22 : 0.18);
+    add(pack, variant ? 0xe3e4da : 0xc9d2d4);
+    add(new THREE.BoxGeometry(0.3, 0.16, 0.12), 0xe5a845, 0, 0.16, 0.23);
+    const tether = new THREE.TorusGeometry(0.55, 0.035, 5, 16, Math.PI * 1.55);
+    tether.rotateX(Math.PI / 2);
+    add(tether, 0x69bce1, 0.18, -0.1, -0.08);
+    add(new THREE.CylinderGeometry(0.07, 0.09, 0.42, 7), 0x74818a, -0.3, -0.42, 0.1);
+  } else {
+    for (let i = 0; i < 8; i++) {
+      const flake = new THREE.TetrahedronGeometry(0.13 + (i % 3) * 0.025, 0);
+      flake.rotateX(i * 0.81 + variant);
+      flake.rotateY(i * 1.31);
+      add(flake, [0xb8d8e5, 0xe0c982, 0x9aa9b7, 0x6c9fbd][(i + variant) % 4]!, Math.cos(i * 2.4) * 0.62, Math.sin(i * 2.4) * 0.62, (i % 3 - 1) * 0.3);
+    }
+  }
+  return normalizeUnitGeometry(parts);
+}
+
 interface PooledObstacle {
   readonly kind: ObstacleKind;
   readonly object: THREE.Group;
   readonly solid: THREE.Mesh;
+  readonly damageStages: THREE.LineSegments[];
+  splitFragment: boolean;
   active: boolean;
+  canSplit: boolean;
+  health: number;
+  maxHealth: number;
   radius: number;
   spinX: number;
   spinY: number;
@@ -234,6 +282,8 @@ interface PooledObstacle {
 
 const PLAYER_RADIUS = 0.4;
 const SAFE_SECONDS = 2;
+const ROCK_KINDS = new Set<ObstacleKind>(['asteroid', 'ice', 'metallic-asteroid', 'meteoroid']);
+const ROCK_DAMAGE_STEPS = 3;
 const random = (min: number, max: number): number => min + Math.random() * (max - min);
 
 /** Squared distance from the relative player sweep to the solid's center. */
@@ -256,6 +306,10 @@ export class ObstacleManager {
   private readonly pool: PooledObstacle[] = [];
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  private readonly damageMaterials: THREE.LineBasicMaterial[] = [];
+  private readonly fragmentGeometry = new THREE.TetrahedronGeometry(0.22, 0);
+  private readonly fragmentMaterialCache = new Map<'asteroid' | 'ice', THREE.MeshStandardMaterial>();
+  private readonly childFragmentPool: PooledObstacle[] = [];
   private readonly previousPlayer = new THREE.Vector3();
   private readonly clearanceBounds = new THREE.Box3();
   private readonly aimRay = new THREE.Ray();
@@ -306,12 +360,39 @@ export class ObstacleManager {
       'space-mine': Array.from({ length: 2 }, (_, i) => spaceMineGeometry(i)),
       meteoroid: Array.from({ length: 2 }, (_, i) => naturalGeometry('meteoroid', i)),
       'ring-debris': Array.from({ length: 2 }, (_, i) => ringDebrisGeometry(i)),
+      'rocket-stage': Array.from({ length: 2 }, (_, i) => orbitalDebrisGeometry('rocket-stage', i)),
+      'collision-debris': Array.from({ length: 2 }, (_, i) => orbitalDebrisGeometry('collision-debris', i)),
+      'astronaut-equipment': Array.from({ length: 2 }, (_, i) => orbitalDebrisGeometry('astronaut-equipment', i)),
+      'micro-debris': Array.from({ length: 2 }, (_, i) => orbitalDebrisGeometry('micro-debris', i)),
     };
+    this.geometries.push(this.fragmentGeometry);
+    for (const kind of ['asteroid', 'ice'] as const) {
+      this.fragmentMaterialCache.set(kind, new THREE.MeshStandardMaterial({ color: kind === 'ice' ? 0x8ecfe8 : 0x8b7563, roughness: kind === 'ice' ? 0.25 : 0.95, flatShading: true }));
+    }
+    this.materials.push(...this.fragmentMaterialCache.values());
     const tailGeometry = cometTailGeometry(false);
     const magmaTailGeometry = cometTailGeometry(true);
     const coreGeometry = new THREE.TorusGeometry(0.72, 0.13, 8, 20);
+    const coreHaloGeometry = new THREE.TorusGeometry(1.02, 0.035, 6, 48);
+    const coreOrbitGeometry = new THREE.TorusGeometry(0.88, 0.025, 6, 40);
     const innerCoreGeometry = new THREE.OctahedronGeometry(0.23);
-    this.geometries.push(...Object.values(shapes).flat(), tailGeometry, magmaTailGeometry, coreGeometry, innerCoreGeometry);
+    const coreShardGeometry = new THREE.TetrahedronGeometry(0.11, 0);
+    const damageGeometries = Array.from({ length: ROCK_DAMAGE_STEPS }, (_, index) => {
+      const points: THREE.Vector3[] = [];
+      const segments = 12 + index * 5;
+      for (let segment = 0; segment < segments; segment++) {
+        const a = (segment / segments) * Math.PI * 2;
+        const b = ((segment + 0.45 + (segment % 3) * 0.15) / segments) * Math.PI * 2;
+        const radiusA = 0.34 + (segment % 4) * 0.1;
+        const radiusB = radiusA + (segment % 2 ? 0.06 : -0.04);
+        points.push(new THREE.Vector3(Math.cos(a) * radiusA, Math.sin(a) * radiusA, 1.015));
+        points.push(new THREE.Vector3(Math.cos(b) * radiusB, Math.sin(b) * radiusB, 1.015));
+      }
+      const geometry = new THREE.BufferGeometry().setFromPoints(points);
+      this.geometries.push(geometry);
+      return geometry;
+    });
+    this.geometries.push(...Object.values(shapes).flat(), this.fragmentGeometry, tailGeometry, magmaTailGeometry, coreGeometry, coreHaloGeometry, coreOrbitGeometry, innerCoreGeometry, coreShardGeometry, ...damageGeometries);
 
     const surfaces: Record<HazardKind, THREE.Material> = {
       asteroid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.97, metalness: 0, flatShading: true }),
@@ -324,15 +405,47 @@ export class ObstacleManager {
       'space-mine': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.72, emissive: 0x260804, emissiveIntensity: 0.4, flatShading: true }),
       meteoroid: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.1, emissive: 0x3a1000, emissiveIntensity: 0.55, flatShading: true }),
       'ring-debris': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.46, metalness: 0.78, flatShading: true }),
+      'rocket-stage': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.54, metalness: 0.72, flatShading: true, side: THREE.DoubleSide }),
+      'collision-debris': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.65, flatShading: true }),
+      'astronaut-equipment': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.48, metalness: 0.38, flatShading: true }),
+      'micro-debris': new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.72, flatShading: true }),
     };
     const tailMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+    const damageMaterials = [0x090b0e, 0x050608, 0x020304].map(color => new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
+    this.damageMaterials.push(...damageMaterials);
     const coreMaterial = new THREE.MeshBasicMaterial({ color: 0x82ffd7, toneMapped: false });
+    const coreHaloMaterial = new THREE.MeshBasicMaterial({ color: 0x45edff, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
+    const coreOrbitMaterial = new THREE.MeshBasicMaterial({ color: 0xd8fff0, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
     const innerCoreMaterial = new THREE.MeshBasicMaterial({ color: 0xe1fff4, toneMapped: false });
-    this.materials.push(...Object.values(surfaces), tailMaterial, coreMaterial, innerCoreMaterial);
+    this.materials.push(...Object.values(surfaces), tailMaterial, coreMaterial, coreHaloMaterial, coreOrbitMaterial, innerCoreMaterial);
 
+    for (const kind of ['asteroid', 'ice'] as const) {
+      for (let index = 0; index < 12; index++) {
+        const object = new THREE.Group();
+        object.name = `${kind}-fragment`;
+        object.visible = false;
+        const solid = new THREE.Mesh(shapes[kind][index % shapes[kind].length]!, surfaces[kind]);
+        solid.name = `${kind}-nucleus`;
+        const damageStages: THREE.LineSegments[] = [];
+        for (let stage = 0; stage < ROCK_DAMAGE_STEPS; stage++) {
+          const scar = new THREE.LineSegments(damageGeometries[stage]!, damageMaterials[stage]!);
+          scar.name = `${kind}-crack-${stage + 1}`;
+          scar.visible = false;
+          damageStages.push(scar);
+          object.add(scar);
+        }
+        object.add(solid);
+        object.userData.isSplitFragment = true;
+        this.root.add(object);
+        const fragment: PooledObstacle = { kind, object, solid, damageStages, splitFragment: true, active: false, canSplit: false, health: 1, maxHealth: 1, radius: 0.4, spinX: 0, spinY: 0, spinZ: 0, scale: 0.4, phase: 0, closestPass: Infinity, passCounted: false, passProtected: false };
+        this.childFragmentPool.push(fragment);
+        this.pool.push(fragment);
+      }
+    }
     const counts: ReadonlyArray<readonly [ObstacleKind, number]> = [
-      ['asteroid', 18], ['ice', 14], ['comet', 12], ['satellite', 10], ['wreckage', 10],
+      ['asteroid', 30], ['ice', 26], ['comet', 12], ['satellite', 10], ['wreckage', 10],
       ['metallic-asteroid', 12], ['solar-crystal', 10], ['space-mine', 10], ['meteoroid', 10], ['ring-debris', 10],
+      ['rocket-stage', 8], ['collision-debris', 10], ['astronaut-equipment', 8], ['micro-debris', 16],
       ['core', 14],
     ];
     for (const [kind, count] of counts) {
@@ -344,16 +457,37 @@ export class ObstacleManager {
           ? new THREE.Mesh(coreGeometry, coreMaterial)
           : new THREE.Mesh(shapes[kind][i % shapes[kind].length]!, surfaces[kind]);
         solid.name = kind === 'core' ? 'core-ring' : `${kind}-nucleus`;
+        const damageStages: THREE.LineSegments[] = [];
+        if (kind !== 'core' && ROCK_KINDS.has(kind)) {
+          for (let stage = 0; stage < ROCK_DAMAGE_STEPS; stage++) {
+            const scar = new THREE.LineSegments(damageGeometries[stage]!, damageMaterials[stage]!);
+            scar.name = `${kind}-crack-${stage + 1}`;
+            scar.scale.setScalar(0.97);
+            scar.visible = false;
+            damageStages.push(scar);
+            object.add(scar);
+          }
+        }
         object.add(solid);
         if (kind === 'core') {
-          object.add(new THREE.Mesh(innerCoreGeometry, innerCoreMaterial));
+          const halo = new THREE.Mesh(coreHaloGeometry, coreHaloMaterial);
+          halo.name = 'core-energy-halo';
+          const orbit = new THREE.Mesh(coreOrbitGeometry, coreOrbitMaterial);
+          orbit.name = 'core-energy-orbit';
+          orbit.rotation.set(0.75, 0.2, 0.3);
+          const sparkle = new THREE.Mesh(coreShardGeometry, coreHaloMaterial);
+          sparkle.name = 'core-energy-sparkle';
+          sparkle.position.set(0.87, 0.52, 0);
+          object.add(halo, orbit, sparkle, new THREE.Mesh(innerCoreGeometry, innerCoreMaterial));
         } else if (kind === 'comet' || kind === 'meteoroid') {
           const tail = new THREE.Mesh(kind === 'meteoroid' ? magmaTailGeometry : tailGeometry, tailMaterial);
           tail.name = kind === 'meteoroid' ? 'meteoroid-tail' : 'comet-tail';
           object.add(tail);
         }
+        object.userData.isSplitFragment = false;
+        object.userData.canSplit = kind === 'asteroid' || kind === 'ice';
         this.root.add(object);
-        this.pool.push({ kind, object, solid, active: false, radius: 1, spinX: 0, spinY: 0, spinZ: 0, scale: 1, phase: 0, closestPass: Infinity, passCounted: false, passProtected: false });
+        this.pool.push({ kind, object, solid, damageStages, splitFragment: false, active: false, canSplit: false, health: 1, maxHealth: 1, radius: 1, spinX: 0, spinY: 0, spinZ: 0, scale: 1, phase: 0, closestPass: Infinity, passCounted: false, passProtected: false });
       }
     }
     this.reset();
@@ -367,8 +501,8 @@ export class ObstacleManager {
     this.wasPlaying = playing;
     if (!playing && !this.menuSeeded) {
       this.menuSeeded = true;
-      const previewKinds: ObstacleKind[] = ['core', 'asteroid', 'metallic-asteroid', 'ice', 'solar-crystal', 'comet', 'meteoroid', 'ring-debris', 'space-mine', 'satellite'];
-      for (let i = 0; i < 16; i++) {
+      const previewKinds: ObstacleKind[] = ['core', 'asteroid', 'metallic-asteroid', 'ice', 'solar-crystal', 'comet', 'meteoroid', 'ring-debris', 'space-mine', 'satellite', 'rocket-stage', 'collision-debris', 'astronaut-equipment', 'micro-debris', 'wreckage'];
+      for (let i = 0; i < 20; i++) {
         const item = this.spawn(previewKinds[i % previewKinds.length]!);
         if (item) item.object.position.z = -185 + i * 9;
       }
@@ -388,8 +522,29 @@ export class ObstacleManager {
       rotation.x += item.spinX * dt;
       rotation.y += item.spinY * dt;
       rotation.z += item.spinZ * dt;
+      if (item.kind !== 'core') {
+        for (const scar of item.damageStages) {
+          scar.rotation.copy(item.solid.rotation);
+          scar.scale.copy(item.object.scale).multiplyScalar(0.97);
+        }
+      }
       item.phase += dt * 2.8;
-      if (item.kind === 'core') item.object.scale.setScalar(1 + Math.sin(item.phase) * 0.08);
+      if (item.kind === 'core') {
+        item.object.scale.setScalar(1 + Math.sin(item.phase) * 0.08);
+        const halo = item.object.getObjectByName('core-energy-halo');
+        const orbit = item.object.getObjectByName('core-energy-orbit');
+        const sparkle = item.object.getObjectByName('core-energy-sparkle');
+        if (halo) {
+          halo.rotation.z += dt * 0.72;
+          const swell = 1 + Math.sin(item.phase * 1.4) * 0.08;
+          halo.scale.set(swell, swell, 1);
+        }
+        if (orbit) orbit.rotation.y += dt * 1.1;
+        if (sparkle) {
+          sparkle.rotation.x += dt * 1.7;
+          sparkle.rotation.y += dt * 1.2;
+        }
+      }
 
       // Test before recycling: a long frame can carry an object through the player and past z=20.
       if (canCollide && playerPosition) {
@@ -438,16 +593,20 @@ export class ObstacleManager {
       } else {
         const roll = Math.random();
         const cometChance = playing ? 0.08 + difficulty * 0.14 : 0.1;
-        const kind: ObstacleKind =
+      const kind: ObstacleKind =
           roll < cometChance ? 'comet'
           : roll < 0.31 ? 'metallic-asteroid'
           : roll < 0.39 ? 'meteoroid'
-          : roll < 0.58 ? 'asteroid'
+          : roll < 0.5 ? 'asteroid'
+          : roll < 0.54 ? 'rocket-stage'
+          : roll < 0.58 ? 'collision-debris'
           : roll < 0.65 ? 'solar-crystal'
           : roll < 0.71 ? 'space-mine'
           : roll < 0.77 ? 'satellite'
           : roll < 0.84 ? 'wreckage'
           : roll < 0.91 ? 'ring-debris'
+          : roll < 0.94 ? 'astronaut-equipment'
+          : roll < 0.97 ? 'micro-debris'
           : 'ice';
         this.spawn(kind);
         if (Math.random() < 0.6) this.spawn('core');
@@ -506,13 +665,64 @@ export class ObstacleManager {
     const nearest = this.findOverlapping(bounds);
     if (!nearest) return false;
     hitPosition.copy(nearest.object.position);
-    if (impact && nearest.kind !== 'core') {
-      impact.kind =
-        nearest.kind === 'satellite' || nearest.kind === 'wreckage' || nearest.kind === 'metallic-asteroid' || nearest.kind === 'space-mine' || nearest.kind === 'ring-debris' ? 'metal'
-        : nearest.kind === 'solar-crystal' || nearest.kind === 'ice' ? 'ice'
-        : nearest.kind === 'meteoroid' ? 'asteroid'
-        : nearest.kind;
+    if (impact) {
+      impact.kind = nearest.kind === 'ice' || nearest.kind === 'solar-crystal' ? 'ice'
+        : nearest.kind === 'comet' ? 'comet'
+        : nearest.kind === 'asteroid' || nearest.kind === 'meteoroid' ? 'asteroid'
+        : 'metal';
       impact.scale = nearest.scale;
+      impact.health = nearest.health;
+      impact.canSplit = nearest.canSplit;
+      impact.fragments = [];
+    }
+    if (ROCK_KINDS.has(nearest.kind) && nearest.health > 1) {
+      nearest.health--;
+      nearest.object.userData.health = nearest.health;
+      const damage = nearest.maxHealth - nearest.health;
+      const stages = Math.min(ROCK_DAMAGE_STEPS, Math.ceil(damage / nearest.maxHealth * ROCK_DAMAGE_STEPS));
+      for (let index = 0; index < nearest.damageStages.length; index++) nearest.damageStages[index]!.visible = index < stages;
+      if (impact) {
+        impact.health = nearest.health;
+        impact.destroyed = false;
+      }
+      return true;
+    }
+    const canSplit = nearest.canSplit && (nearest.kind === 'asteroid' || nearest.kind === 'ice');
+    if (canSplit) {
+      const fragments: THREE.Vector3[] = [];
+      const fragmentCount = 4;
+      const fragmentScale = Math.max(0.38, nearest.scale * 0.28);
+      for (let index = 0; index < fragmentCount; index++) {
+        const child = this.childFragmentPool.find(item => !item.active && item.kind === nearest.kind);
+        if (!child) break;
+        const angle = index * Math.PI * 2 / fragmentCount;
+        const offset = new THREE.Vector3(Math.cos(angle) * nearest.scale * 0.34, Math.sin(angle) * nearest.scale * 0.34, (index % 2 ? -1 : 1) * nearest.scale * 0.16);
+        child.active = true;
+        child.object.visible = true;
+        child.object.position.copy(nearest.object.position).add(offset);
+        child.object.rotation.set(0, 0, 0);
+        child.scale = fragmentScale;
+        child.object.scale.setScalar(fragmentScale);
+        child.maxHealth = child.health = Math.max(1, Math.min(5, Math.ceil(fragmentScale * 3)));
+        child.canSplit = false;
+        child.object.userData.isSplitFragment = true;
+        child.object.userData.health = child.health;
+        child.object.userData.maxHealth = child.maxHealth;
+        child.radius = fragmentScale * 0.84;
+        child.closestPass = Infinity;
+        child.passCounted = child.passProtected = false;
+        child.solid.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+        for (const crack of child.damageStages) crack.visible = false;
+        fragments.push(child.object.position.clone());
+      }
+      if (impact) {
+        impact.destroyed = true;
+        impact.canSplit = true;
+        impact.fragments = fragments;
+        impact.scale = fragmentScale;
+      }
+    } else if (impact) {
+      impact.destroyed = true;
     }
     this.recycle(nearest);
     return true;
@@ -525,9 +735,13 @@ export class ObstacleManager {
       const item = this.spawn(hazard.kind);
       if (!item) continue;
       item.object.position.set(hazard.x, hazard.y, -110 + hazard.depth);
-      item.scale = hazard.scale;
-      item.radius = hazard.scale * (hazard.kind === 'ice' || hazard.kind === 'comet' || hazard.kind === 'solar-crystal' || hazard.kind === 'meteoroid' ? 0.6 : 0.84);
-      item.object.scale.setScalar(hazard.scale);
+      item.scale = hazard.kind === 'micro-debris' ? 0.38 + hazard.scale * 0.22 : hazard.scale;
+      item.canSplit = (hazard.kind === 'asteroid' || hazard.kind === 'ice') && hazard.scale >= 1.8;
+      item.object.userData.canSplit = item.canSplit;
+      item.maxHealth = item.health = ROCK_KINDS.has(hazard.kind) ? Math.max(1, Math.min(5, Math.ceil(item.scale * 3))) : 1;
+      item.object.userData.health = item.health;
+      item.object.userData.maxHealth = item.maxHealth;
+      item.object.scale.setScalar(item.scale);
     }
     this.recoveryX = row.core.x;
     this.recoveryY = row.core.y;
@@ -557,7 +771,9 @@ export class ObstacleManager {
     this.root.clear();
     for (const geometry of this.geometries) geometry.dispose();
     for (const material of this.materials) material.dispose();
+    for (const material of this.damageMaterials) material.dispose();
     this.pool.length = 0;
+    this.childFragmentPool.length = 0;
     this.geometries.length = 0;
     this.materials.length = 0;
   }
@@ -565,16 +781,16 @@ export class ObstacleManager {
   private spawn(kind: ObstacleKind): PooledObstacle | undefined {
     let item: PooledObstacle | undefined;
     for (const candidate of this.pool) {
-      if (!candidate.active && candidate.kind === kind) {
-        item = candidate;
-        break;
-      }
+      if (candidate.splitFragment || candidate.active || candidate.kind !== kind) continue;
+      item = candidate;
+      break;
     }
     if (!item) return undefined;
     item.active = true;
     item.closestPass = Infinity;
     item.passCounted = item.passProtected = false;
     item.object.visible = true;
+    item.object.userData.isSplitFragment = false;
     item.object.rotation.set(0, 0, 0);
     item.object.scale.setScalar(1);
     item.object.position.set(random(-6.5, 6.5), random(-3.5, 3.5), random(-190, -150));
@@ -585,11 +801,21 @@ export class ObstacleManager {
     item.phase = random(0, Math.PI * 2);
     if (kind === 'core') {
       item.radius = 1.35;
+      item.health = item.maxHealth = 1;
+      item.object.userData.health = 1;
+      item.object.userData.maxHealth = 1;
       item.spinZ = random(-0.6, 0.6);
     } else {
-      item.scale = kind === 'asteroid' ? random(0.65, 1.35) : random(0.8, 1.65);
+      const giant = (kind === 'asteroid' || kind === 'ice') && Math.random() < 0.15;
+      item.canSplit = giant;
+      item.scale = giant ? random(1.7, 2.5) : kind === 'asteroid' || kind === 'ice' ? random(0.55, 1.65) : kind === 'micro-debris' ? random(0.38, 0.66) : random(0.8, 1.65);
       item.object.scale.setScalar(item.scale);
-      item.radius = item.scale * (kind === 'ice' || kind === 'comet' || kind === 'solar-crystal' || kind === 'meteoroid' ? 0.6 : 0.84);
+      item.maxHealth = item.health = ROCK_KINDS.has(kind) ? Math.max(1, Math.min(5, Math.ceil(item.scale * 3))) : 1;
+      item.object.userData.health = item.health;
+      item.object.userData.maxHealth = item.maxHealth;
+      item.object.userData.canSplit = item.canSplit;
+      for (const scar of item.damageStages) scar.visible = false;
+      item.radius = item.scale * (kind === 'micro-debris' ? 0.38 : kind === 'ice' || kind === 'comet' || kind === 'solar-crystal' || kind === 'meteoroid' ? 0.6 : 0.84);
       item.solid.rotation.set(random(0, Math.PI), random(0, Math.PI), random(0, Math.PI));
       item.spinX = random(-0.7, 0.7);
       item.spinY = random(-0.8, 0.8);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 export type DebrisKind = 'asteroid' | 'ice' | 'comet' | 'metal';
-export interface DebrisImpact { kind: DebrisKind; scale: number }
+export interface DebrisImpact { kind: DebrisKind; scale: number; destroyed?: boolean; health?: number; maxHealth?: number; canSplit?: boolean; fragments?: THREE.Vector3[] }
 
 export class DebrisEffects {
   private readonly root = new THREE.Group();
@@ -54,22 +54,46 @@ export class DebrisEffects {
     const metal = impact.kind === 'metal';
     const size = Number.isFinite(impact.scale) ? THREE.MathUtils.clamp(impact.scale, 0.3, 3) : 1;
     const color = metal ? 0xa9bed1 : icy ? 0xb5e8f5 : impact.kind === 'comet' ? 0x8babb6 : 0x9b8772;
-    for (let i = 0; i < (this.reducedMotion ? 10 : 22); i++) {
-      const fragment = this.fragments[this.cursor++ % this.fragments.length]!;
-      fragment.duration = fragment.life = 0.85 + this.random() * 0.9;
-      fragment.size = size * (0.06 + this.random() ** 2 * 0.3);
-      fragment.mesh.position.copy(position);
-      fragment.mesh.rotation.set(this.random() * 6, this.random() * 6, this.random() * 6);
-      fragment.mesh.scale.set(fragment.size, fragment.size * (icy ? 0.3 : 0.7), fragment.size * 1.4);
-      fragment.mesh.material.color.setHex(color).multiplyScalar(0.65 + this.random() * 0.5);
-      fragment.mesh.material.roughness = metal ? 0.35 : icy ? 0.2 : 0.95;
-      fragment.mesh.material.metalness = metal ? 0.8 : 0;
-      fragment.mesh.material.opacity = 1;
-      fragment.mesh.visible = true;
-      fragment.velocity.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).normalize().multiplyScalar((2 + this.random() * 7) * (this.reducedMotion ? 0.5 : 1));
-      fragment.spin.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).multiplyScalar(10);
+    const damaged = impact.destroyed === false && impact.health !== undefined;
+    const healthFraction = impact.health !== undefined && impact.maxHealth
+      ? Math.max(0, Math.min(1, impact.health / impact.maxHealth))
+      : 0;
+    const damageRatio = 1 - healthFraction;
+    const fragmentCount = this.reducedMotion ? 10 : damaged ? Math.round(5 + damageRatio * 9) : 22;
+    const sizeMultiplier = damaged ? 0.35 + damageRatio * 0.25 : 1;
+    if (impact.fragments?.length) {
+      for (const point of impact.fragments) {
+        const fragment = this.fragments[this.cursor++ % this.fragments.length]!;
+        fragment.duration = fragment.life = 1.1 + this.random() * 0.7;
+        fragment.size = Math.max(0.3, size) * (0.18 + this.random() * 0.12);
+        fragment.mesh.position.copy(point);
+        fragment.mesh.scale.setScalar(fragment.size);
+        fragment.mesh.rotation.set(this.random() * 6, this.random() * 6, this.random() * 6);
+        fragment.mesh.material.color.setHex(color);
+        fragment.mesh.material.roughness = metal ? 0.35 : icy ? 0.2 : 0.95;
+        fragment.mesh.material.metalness = metal ? 0.8 : 0;
+        fragment.mesh.material.opacity = 1;
+        fragment.mesh.visible = true;
+        fragment.velocity.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).normalize().multiplyScalar(1.2 + this.random() * 2.5);
+        fragment.spin.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).multiplyScalar(7);
+      }
+    } else {
+      for (let i = 0; i < fragmentCount; i++) {
+        const fragment = this.fragments[this.cursor++ % this.fragments.length]!;
+        fragment.duration = fragment.life = 0.85 + this.random() * 0.9;
+        fragment.size = size * sizeMultiplier * (0.06 + this.random() ** 2 * (damaged ? 0.18 : 0.3));
+        fragment.mesh.position.copy(position);
+        fragment.mesh.scale.set(fragment.size, fragment.size * (icy ? 0.3 : 0.7), fragment.size * 1.4);
+        fragment.mesh.material.color.setHex(color).multiplyScalar(0.65 + this.random() * 0.5);
+        fragment.mesh.material.roughness = metal ? 0.35 : icy ? 0.2 : 0.95;
+        fragment.mesh.material.metalness = metal ? 0.8 : 0;
+        fragment.mesh.material.opacity = 1;
+        fragment.mesh.visible = true;
+        fragment.velocity.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).normalize().multiplyScalar((damaged ? 1.2 : 2) + this.random() * (damaged ? 2.5 : 7) * (this.reducedMotion ? 0.5 : 1));
+        fragment.spin.set(this.random() - 0.5, this.random() - 0.5, this.random() - 0.5).multiplyScalar(10);
+      }
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (this.reducedMotion ? 2 : 4); i++) {
       const cloud = this.clouds[this.cloudCursor++ % this.clouds.length]!;
       cloud.duration = cloud.life = 0.7 + this.random() * 0.6;
       cloud.size = size * (1.6 + this.random());

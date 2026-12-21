@@ -109,7 +109,13 @@ export function applyLanguage(language: Language): void {
   }
   const hullLabel = document.querySelector('label[for="hull-meter"]');
   if (hullLabel?.firstChild?.nodeType === Node.TEXT_NODE) hullLabel.firstChild.textContent = language === 'th' ? 'ความคงทน ' : 'HULL ';
-  document.querySelectorAll<HTMLSelectElement>('[data-language-select]').forEach(select => { select.value = language; });
+  document.querySelectorAll<HTMLButtonElement>('[data-language-option]').forEach(button => {
+    const active = button.dataset.languageOption === language;
+    button.setAttribute('aria-pressed', String(active));
+    button.setAttribute('aria-label', language === 'th'
+      ? active ? 'ภาษาไทยที่เลือกอยู่' : 'เปลี่ยนเป็นภาษาอังกฤษ'
+      : active ? 'English selected' : 'Switch to Thai');
+  });
   document.querySelectorAll('[data-language-label]').forEach(node => { node.textContent = language === 'th' ? 'ภาษา' : 'Language'; });
   document.querySelectorAll('[data-controls-title]').forEach(node => { node.textContent = language === 'th' ? 'วิธีควบคุม · ปุ่มทั้งหมด' : 'Controls · All keys'; });
   document.querySelectorAll('[data-controls-content]').forEach(node => {
@@ -141,11 +147,12 @@ const statusTranslations: Record<string, string> = {
   'ซากยานกระจายไม่เป็นแถว · ยิงหรือหลบ': 'Scattered debris · Clear or dodge',
   'แถบอุกกาบาตโลหะชนิด M และอุกกาบาตลุกไหม้ · หลบหรือยิง': 'M-type iron asteroids & ablating meteoroids · Dodge or fire',
   'วงแหวนสถานีชำรุดและทุ่นเตือนโคจร · เฝ้าระวังเศษซาก': 'Broken station rings & orbital beacons · Watch for debris',
+  'ดาวเทียมปลดระวาง · ชิ้นส่วนจรวด · เศษชนและระเบิด · อุปกรณ์หลุดมือ · เศษเล็กความเร็วสูง': 'Retired satellites · rocket stages · collision fragments · lost astronaut gear · tiny high-speed debris',
 };
 const fieldNames: Record<string, string> = {
   'ROCK CLUSTERS': 'กลุ่มหิน', 'SLALOM BELT': 'แถบทางคดเคี้ยว', 'ICE WAVES': 'คลื่นน้ำแข็ง',
   'COMET FAN': 'แนวดาวหาง', 'SALVAGE FIELD': 'สนามซากอวกาศ',
-  'IRON BELT': 'แถบอุกกาบาตโลหะ', 'KESSLER DEBRIS': 'ซากเคสเลอร์',
+  'IRON BELT': 'แถบอุกกาบาตโลหะ', 'KESSLER DEBRIS': 'ซากเคสเลอร์', 'ORBITAL DEBRIS': 'เศษซากวงโคจร',
 };
 export function localizeStatus(text: string, language: Language): string {
   return language === 'en' ? statusTranslations[text] ?? text : fieldNames[text] ?? text;

@@ -5,6 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#050510" />
     <meta name="description" content="Voidrunner — a procedural 3D endless flight through the unknown." />
+    <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/abilities.css" />
+    <link rel="stylesheet" href="/src/visitors.css" />
+    <link rel="stylesheet" href="/src/readability.css" />
+    <link rel="stylesheet" href="/src/reticle.css" />
+    <link rel="stylesheet" href="/src/horizon.css" />
+    <link rel="stylesheet" href="/src/sound.css" />
+    <link rel="stylesheet" href="/src/combat.css" />
+    <link rel="stylesheet" href="/src/flight.css" />
+    <link rel="stylesheet" href="/src/localization.css" />
+    <link rel="stylesheet" href="/src/leaderboard.css" />
+    <link rel="stylesheet" href="/src/typography.css" />
     <title>VOIDRUNNER — Beyond the edge</title>
   </head>
   <body>
@@ -15,7 +27,7 @@
         <a class="brand" href="./" aria-label="Voidrunner home"><span class="brand-mark">V<span></span></span> VOIDRUNNER<span class="brand-dot">®</span></a>
         <div class="top-status"><span class="status-dot"></span> FLIGHT SYSTEMS ONLINE <span class="divider">/</span> SECTOR 07</div>
         <div class="sound-controls">
-          <label class="language-control"><span data-language-label>ภาษา / Language</span><select id="language" data-language-select aria-label="ภาษา / Language"><option value="th">ไทย</option><option value="en">English</option></select></label>
+          <div class="language-control"><span data-language-label>ภาษา / Language</span><div class="language-switch" role="group" aria-label="ภาษา / Language"><button type="button" data-language-option="th" aria-pressed="true">ไทย</button><button type="button" data-language-option="en" aria-pressed="false">EN</button></div></div>
           <button id="mute" class="sound-button" aria-label="Mute sound" aria-pressed="false"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11 5 6 9H3v6h3l5 4V5Z"/><path class="sound-waves" d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></svg><span id="sound-label">SOUND ON</span></button>
           <label class="volume-control" for="volume"><span>VOLUME</span><input id="volume" type="range" min="0" max="100" step="1" value="100" aria-label="ความดังเสียง" /><output id="volume-value" for="volume">100%</output></label>
         </div>
@@ -67,7 +79,7 @@
         <div class="over-card"><div class="eyebrow"><span class="tiny-cross">✦</span> FLIGHT RECORDER / SCORE V2</div><h2 id="over-title">END OF<br /><span>TRANSMISSION.</span></h2><p id="final-cause"></p><div id="new-record" class="record-badge" hidden>NEW PERSONAL BEST ↗</div><div class="final-stats"><div><span class="micro-label">FINAL SCORE</span><strong id="final-score">000000</strong></div><div><span class="micro-label">DISTANCE</span><strong id="final-distance">0.00 LY</strong></div><div><span class="micro-label">BEST SCORE · V2</span><strong id="final-best">000000</strong></div></div><dl class="run-summary"><div><dt>เวลารอด</dt><dd id="final-time">0s</dd></div><div><dt>Combo สูงสุด</dt><dd id="final-combo">0</dd></div><div><dt>เป้าหมายที่เคลียร์</dt><dd id="final-cleared">0</dd></div><div><dt>Perfect / Fields</dt><dd id="final-fields">0/0</dd></div><div><dt>หลบเฉียด</dt><dd id="final-near-misses">0</dd></div><div><dt>โบนัส Combo</dt><dd id="final-bonus">0</dd></div></dl><p id="final-tip" class="run-tip"></p><button id="retry" class="primary-button">RETRY FLIGHT <span class="button-arrow">↗</span></button><div class="launch-caption"><kbd>SPACE</kbd> OR <kbd>ENTER</kbd> TO REDEPLOY</div></div>
       </section>
       <section id="pause-screen" class="screen game-over-screen pause-screen" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
-        <div class="pause-tools"><label class="language-control"><span data-language-label>ภาษา / Language</span><select id="pause-language" data-language-select aria-label="ภาษา / Language"><option value="th">ไทย</option><option value="en">English</option></select></label><details class="controls-guide"><summary data-controls-title>วิธีควบคุม</summary><div data-controls-content></div></details></div>
+        <div class="pause-tools"><div class="language-control"><span data-language-label>ภาษา / Language</span><div class="language-switch" role="group" aria-label="ภาษา / Language"><button type="button" data-language-option="th" aria-pressed="true">ไทย</button><button type="button" data-language-option="en" aria-pressed="false">EN</button></div></div><details class="controls-guide"><summary data-controls-title>วิธีควบคุม</summary><div data-controls-content></div></details></div>
         <div class="over-card"><div class="eyebrow">NAVIGATION ON HOLD</div><h2 id="pause-title">FLIGHT<br /><span>PAUSED.</span></h2><p>หยุดเวลาไว้แล้ว · อ่านได้โดยไม่ต้องหลบสิ่งกีดขวาง</p><article class="reading-card" aria-label="ความรู้เกี่ยวกับบริเวณปัจจุบัน"><span id="reading-region" class="micro-label"></span><h3 id="reading-title"></h3><p id="reading-fact"></p><small>ภาพและเส้นทางเป็นการจำลองเชิงศิลป์ ไม่ใช่มาตราส่วนจริง</small></article><div class="pause-actions"><button id="continue" class="primary-button">CONTINUE <span class="button-arrow">→</span></button><button id="exit-flight" class="secondary-button">EXIT TO MENU</button></div><p class="pause-note">ออกเพื่อจบรอบปัจจุบันและกลับหน้าเริ่มต้น · เก็บคะแนนสูงสุดไว้</p><div class="launch-caption"><kbd>ESC</kbd> TO CONTINUE</div></div>
       </section>
       <dialog id="leaderboard" aria-labelledby="leaderboard-title">

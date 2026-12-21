@@ -20,8 +20,9 @@ function setup(context: { after: (callback: () => void) => void }) {
   const hold = () => {
     update(6);
     update(2);
-    assert.equal(craft.position.z, -24);
-    assert.equal(lane.visible, true);
+  assert.equal(craft.position.z, -24);
+    assert.equal(lane.visible, false);
+    assert.equal(marker.visible, false);
   };
   return { scene, raiders, craft, lane, marker, root, bolts, player, update, hold };
 }
@@ -35,7 +36,8 @@ test('early approach warns, fires six fixed-lane shots at held-fire cadence, the
   assert.equal(craft.position.z, -110);
   update(2);
   assert.equal(craft.position.z, -24);
-  assert.equal(lane.visible, true);
+  assert.equal(lane.visible, false);
+  assert.equal(marker.visible, false);
   const locked = marker.position.clone();
   player.x = 4;
   assert.equal(update(0.99).fired, false);
@@ -54,8 +56,9 @@ test('early approach warns, fires six fixed-lane shots at held-fire cadence, the
   assert.ok(bolts.filter(item => item.visible).every(item => item.position.x === 0));
   assert.equal(update(1.59).fired, false, 'recovery contains no new shots');
   assert.equal(update(0.01).fired, false);
-  assert.equal(lane.visible, true);
-  assert.equal(marker.position.x, 4, 'next burst announces a new target');
+  assert.equal(lane.visible, false);
+  assert.equal(marker.visible, false);
+  assert.equal(marker.position.x, 4, 'next burst locks the updated target without showing a trajectory');
   assert.equal(update(0.99).fired, false);
   const next = update(0.01);
   assert.equal(next.fired, true);
@@ -123,7 +126,7 @@ test('moving hull sweeps the player even when both endpoint poses are clear', co
   assert.equal(craft.visible, false);
 });
 
-test('counterfire queries are non-damaging, three hits destroy once and clear all shots', context => {
+test('counterfire queries are non-damaging, repeated hits destroy only the targeted craft', context => {
   const { hold, update, raiders, craft, bolts } = setup(context);
   hold();
   update(1);
@@ -140,18 +143,21 @@ test('counterfire queries are non-damaging, three hits destroy once and clear al
   assert.equal(raiders.aimAt(new THREE.Vector3(5, 0, 0), position), false);
   assert.deepEqual(position, new THREE.Vector3(1, 2, 3));
   assert.equal(raiders.aimAt(new THREE.Vector3(0, 0, -100), position), false);
-  assert.equal(raiders.hit(), false);
-  assert.equal(raiders.hit(), false);
-  assert.equal(raiders.hit(), true);
-  assert.equal(raiders.hit(), false);
+  assert.equal(raiders.hit(), null);
+  for (let hit = 0; hit < 4; hit++) {
+    assert.equal(raiders.targetIn(bounds, position), true);
+    const result = raiders.hit();
+    assert.ok(result);
+    assert.equal(result.destroyed, hit === 3);
+  }
+  assert.equal(raiders.hit(), null);
   assert.equal(raiders.targetIn(bounds, position), false);
   assert.equal(raiders.aimAt(new THREE.Vector3(), position), false);
-  assert.equal(raiders.approaching, false);
-  assert.ok(bolts.every(bolt => !bolt.visible));
-  assert.deepEqual(update(15.9), quiet);
-  assert.equal(craft.visible, false);
-  update(0.1);
-  assert.equal(craft.visible, true);
+  assert.equal(raiders.approaching, true, 'outgoing bolts remain after the ship is destroyed');
+  assert.ok(bolts.some(bolt => bolt.visible));
+  update(4);
+  assert.equal(bolts.some(bolt => bolt.visible), true, 'outgoing bolts keep flying after their source is destroyed');
+  assert.ok(raiders.approaching);
 });
 
 test('zero-duration warp slices are inert; escape clears shots and warp freezes cooldown', context => {
@@ -159,7 +165,7 @@ test('zero-duration warp slices are inert; escape clears shots and warp freezes 
   hold();
   assert.deepEqual(update(0, true), quiet);
   assert.equal(craft.visible, true);
-  assert.equal(lane.visible, true);
+  assert.equal(lane.visible, false);
   update(1);
   assert.ok(bolts.some(bolt => bolt.visible));
   raiders.escape();
@@ -299,9 +305,77 @@ test('dispose detaches only owned objects, releases shared resources once and is
   raiders.escape();
   assert.deepEqual(update(100), quiet);
   assert.equal(raiders.approaching, false);
-  assert.equal(raiders.hit(), false);
+  assert.equal(raiders.hit(), null);
   assert.equal(raiders.targetIn(new THREE.Box3(), new THREE.Vector3()), false);
   assert.deepEqual(scene.children, [unrelated]);
   assert.equal(releases.size, resources.size);
   assert.ok([...releases.values()].every(count => count === 1));
+});
+
+test('ships move independently and destroying one preserves the others and their fired bolts', context => {
+  const { scene, raiders, player, update, bolts } = setup(context);
+  player.z = 1000;
+  update(6);
+  update(2);
+  const crafts = Array.from({ length: 5 }, (_, index) => scene.getObjectByName(index === 0 ? 'alien-raider' : `alien-raider-${index}`)!);
+  const active = crafts.filter(craft => craft.visible);
+  assert.equal(active.length, 3);
+  const initial = active.map(craft => craft.position.clone());
+  assert.ok(new Set(initial.map(position => position.x.toFixed(2))).size > 1);
+  update(1);
+  const activeBolts = bolts.filter(bolt => bolt.visible);
+  assert.ok(activeBolts.length > 1);
+  const projectileMeshes = activeBolts[0]!.children.filter(child => child instanceof THREE.Mesh);
+  assert.ok(projectileMeshes.some(child => child.name === 'alien-bolt-hull'));
+  assert.ok(projectileMeshes.some(child => child.name.endsWith('wing')));
+  assert.ok(new Set(activeBolts.map(bolt => ((bolt.children[0] as THREE.Mesh).material as THREE.MeshBasicMaterial).color.getHex())).size > 1);
+  const bolt = activeBolts[0]!;
+  const boltPosition = bolt.position.clone();
+  const target = new THREE.Vector3();
+  const killCraft = active[1]!;
+  for (let hit = 0; hit < 4; hit++) {
+    const bounds = new THREE.Box3().setFromCenterAndSize(killCraft.position, new THREE.Vector3(3, 3, 3));
+    assert.equal(raiders.targetIn(bounds, target), true);
+    assert.deepEqual(target, killCraft.position);
+    const result = raiders.hit();
+    assert.ok(result);
+    assert.equal(result.destroyed, hit === 3);
+    if (result.destroyed) {
+      assert.notEqual(raiders.targetIn(bounds, target), true);
+    } else {
+      assert.equal(raiders.targetIn(bounds, target), true);
+    }
+  }
+  assert.equal(killCraft.visible, false);
+  assert.equal(active[0]!.visible, true);
+  assert.equal(active[2]!.visible, true);
+  assert.equal(bolt.visible, true);
+  assert.ok(Math.abs(active[0]!.position.x - active[2]!.position.x) > 1);
+  update(0.1);
+  assert.notDeepEqual(bolt.position, boltPosition);
+});
+
+test('encounter groups begin with multiple ships, stay within five and rotate through distinct craft looks', context => {
+  const { scene, raiders, player, update } = setup(context);
+  player.z = 1000;
+  const crafts = Array.from({ length: 5 }, (_, index) => scene.getObjectByName(index === 0 ? 'alien-raider' : `alien-raider-${index}`)!);
+  const counts: number[] = [];
+  for (let encounter = 0; encounter < 5; encounter++) {
+    update(encounter === 0 ? 6 : 28.2);
+    const count = crafts.filter(craft => craft.visible).length;
+    counts.push(count);
+    assert.ok(count >= 1 && count <= 5);
+    assert.equal(raiders.hullRemaining, raiders.maxHull);
+    update(2);
+  }
+  assert.deepEqual(counts, [3, 4, 5, 1, 2]);
+  const looks = crafts.map(craft => {
+    const hull = craft.children.find(child => child instanceof THREE.Mesh)! as THREE.Mesh;
+    return [
+      (hull.material as THREE.MeshStandardMaterial).color.getHex(),
+      hull.scale.y,
+      hull.scale.z,
+    ].join(':');
+  });
+  assert.equal(new Set(looks).size, 5, 'each craft has a distinct hull palette or silhouette');
 });

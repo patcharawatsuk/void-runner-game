@@ -1,15 +1,3 @@
-import './style.css';
-import './abilities.css';
-import './visitors.css';
-import './readability.css';
-import './reticle.css';
-import './horizon.css';
-import './sound.css';
-import './combat.css';
-import './flight.css';
-import './localization.css';
-import './leaderboard.css';
-import './typography.css';
 import { readLanguage, applyLanguage } from './game/Localization';
 import { Game } from './game/Game';
 

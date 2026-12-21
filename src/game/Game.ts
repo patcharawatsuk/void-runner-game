@@ -256,27 +256,40 @@ export class Game {
     const alien = this.visitors.targetIn(bounds, this.alienPosition);
     if (alien && (!obstacle || this.alienPosition.z > this.clearancePosition.z)) {
       this.hitFeedback = 0.18;
-      if (this.visitors.hit()) {
-        this.particles.burst(this.alienPosition, true);
-        this.audio.shatter('comet');
-        this.cleared++;
-        this.score += 300;
-        this.recordSkill();
-        this.setAbility('หยุดยานเอเลี่ยน +300', 'ALIEN DISABLED +300');
-      } else {
-        this.audio.impact();
-        this.setAbility('ยิงโดนเอเลี่ยน · ยิงต่อเพื่อหยุดยาน', 'ALIEN HIT · Keep firing to disable');
+      const hit = this.visitors.hit();
+      if (hit) {
+        this.particles.burst(hit.position, hit.destroyed, hit.color);
+        if (hit.destroyed) {
+          this.audio.shatter('comet');
+          this.cleared++;
+          this.score += 300;
+          this.recordSkill();
+          this.setAbility('ยานเอเลี่ยนตก +300', 'ALIEN CRAFT DESTROYED +300');
+        } else {
+          this.audio.impact();
+          this.setAbility('ยานเอเลี่ยนเสียหาย · ยิงซ้ำเพื่อทำลาย', 'ALIEN DAMAGED · Keep firing to destroy');
+        }
       }
       return true;
     }
     if (!obstacle || !this.obstacles.clearOverlapping(bounds, this.clearancePosition, this.debrisImpact)) return false;
-    this.debris.burst(this.clearancePosition, this.debrisImpact);
-    this.audio.shatter(this.debrisImpact.kind);
+    if (this.debrisImpact.destroyed) {
+      this.debris.burst(this.clearancePosition, this.debrisImpact);
+      this.audio.shatter(this.debrisImpact.kind);
+      this.cleared++;
+      this.score += 100;
+      this.recordSkill();
+      this.setAbility('เคลียร์สิ่งกีดขวาง +100', 'DEBRIS CLEARED +100');
+    } else {
+      this.audio.impact();
+      const health = this.debrisImpact.health ?? 0;
+      const maxHealth = this.debrisImpact.maxHealth ?? 1;
+      const damage = maxHealth - health;
+      const status = damage <= Math.ceil(maxHealth / 3) ? 'แตกร้าวเล็กน้อย' : damage <= Math.ceil(maxHealth * 2 / 3) ? 'แตกร้าวปานกลาง' : 'แตกร้าวมาก';
+      const englishStatus = damage <= Math.ceil(maxHealth / 3) ? 'LIGHT CRACKS' : damage <= Math.ceil(maxHealth * 2 / 3) ? 'MODERATE CRACKS' : 'SEVERE CRACKS';
+      this.setAbility(`${status} · ${health}/${maxHealth}`, `${englishStatus} · ${health}/${maxHealth}`);
+    }
     this.hitFeedback = 0.18;
-    this.cleared++;
-    this.score += 100;
-    this.recordSkill();
-    this.setAbility('เคลียร์สิ่งกีดขวาง +100', 'DEBRIS CLEARED +100');
     return true;
   };
 
@@ -360,7 +373,7 @@ export class Game {
     this.releasePointer();
     this.audio.suspend();
     this.updateReading();
-    element('language').inert = true;
+    document.querySelectorAll<HTMLButtonElement>('.topbar [data-language-option]').forEach(button => { button.inert = true; });
     this.ui.pause.hidden = false;
     this.ui.hud.inert = true;
     this.ui.mute.inert = true;
@@ -374,7 +387,7 @@ export class Game {
     this.lastTime = 0;
     this.keys.clear();
     this.ui.pause.hidden = true;
-    element('language').inert = false;
+    document.querySelectorAll<HTMLButtonElement>('.topbar [data-language-option]').forEach(button => { button.inert = false; });
     this.ui.hud.inert = false;
     this.ui.mute.inert = false;
     this.ui.volume.inert = false;
@@ -408,7 +421,7 @@ export class Game {
     this.ui.pause.hidden = this.ui.hud.hidden = this.ui.over.hidden = true;
     this.ui.hud.inert = this.ui.mute.inert = this.ui.volume.inert = false;
     this.ui.menu.hidden = false;
-    element('language').inert = false;
+    document.querySelectorAll<HTMLButtonElement>('.topbar [data-language-option]').forEach(button => { button.inert = false; });
     this.ui.flash.style.opacity = '0';
     this.ui.toast.classList.remove('visible');
     element('menu-best').textContent = this.formatScore(this.best);
@@ -431,9 +444,8 @@ export class Game {
 
   private bindEvents(): void {
     const options = { signal: this.events.signal };
-    document.querySelectorAll<HTMLSelectElement>('[data-language-select]').forEach(select => {
-      select.addEventListener('change', () => this.changeLanguage(select.value === 'en' ? 'en' : 'th'), options);
-      select.addEventListener('focus', () => { this.keys.clear(); this.releaseFire(); }, options);
+    document.querySelectorAll<HTMLButtonElement>('[data-language-option]').forEach(button => {
+      button.addEventListener('click', () => this.changeLanguage(button.dataset.languageOption === 'en' ? 'en' : 'th'), options);
     });
     element('launch').addEventListener('click', () => this.start(), options);
     element('retry').addEventListener('click', () => this.start(), options);
@@ -722,6 +734,7 @@ export class Game {
       const horizontal = Number(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - Number(this.keys.has('KeyA') || this.keys.has('ArrowLeft'));
       const vertical = Number(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - Number(this.keys.has('KeyS') || this.keys.has('ArrowDown'));
       this.player.steer(horizontal, vertical, dt);
+      this.player.setWarp(this.exploration.warping);
       const transit = this.horizon.update(dt, speed, this.player.group.position, journeyAt(this.routeTime).index, JOURNEY_ZONES.length, !this.director.exclusive && !this.visitors.approaching);
       this.player.drag(this.horizon.pull.x, this.horizon.pull.y);
       if (transit.entered) this.audio.warp();
@@ -767,7 +780,8 @@ export class Game {
         if (this.hull.value > 0) this.audio.impact();
       }
       const pickups = [...phased.pickups, ...normal.pickups];
-      this.explorationEffects.update(dt, this.exploration.warping, this.player.group.position);
+      const elapsed = this.reducedMotion ? 0 : dt;
+      this.explorationEffects.update(elapsed, this.exploration.warping, this.player.group.position);
       if (wasWarping && !this.exploration.warping) this.setAbility('สิ้นสุดวาร์ป · กลับมาชนได้ตามปกติ', 'WARP COMPLETE · COLLISIONS RESTORED');
       this.cosmos.update(this.reducedMotion ? 0 : dt, this.routeTime, false);
       this.score += speed * dt * multiplierFor(this.cores) * 0.6;

@@ -105,7 +105,7 @@ test('every field pattern reuses the pool, reserves a core path and drains befor
     assert.equal(cores.length, 1);
     for (const hazard of hazards) {
       assert.ok(hazard.position.distanceTo(cores[0]!.position) >= hazard.scale.x + 1.25);
-      assert.ok(hazard.position.z >= -118 && hazard.position.z <= -102);
+      assert.ok(hazard.position.z >= -140 && hazard.position.z <= -80);
     }
     const size = root.children.length;
     const active = hazards.length + 1;
@@ -125,11 +125,27 @@ test('every field pattern reuses the pool, reserves a core path and drains befor
   manager.dispose();
 });
 
+test('energy cores render layered halos and rotating orbital details', context => {
+  const scene = new THREE.Scene();
+  const manager = new ObstacleManager(scene);
+  context.after(() => manager.dispose());
+  manager.update(0.1, 0, null);
+  const root = scene.getObjectByName('pooled-obstacles')!;
+  const core = root.children.find(child => child.visible && child.name === 'core')!;
+  assert.ok(core.getObjectByName('core-energy-halo'));
+  assert.ok(core.getObjectByName('core-energy-orbit'));
+  assert.ok(core.getObjectByName('core-energy-sparkle'));
+  const halo = core.getObjectByName('core-energy-halo')!;
+  const rotation = halo.rotation.z;
+  manager.update(0.1, 0, null);
+  assert.notEqual(halo.rotation.z, rotation);
+});
+
 test('field shuffle visits every pattern before repeating and never repeats at bag boundaries', () => {
   for (const random of [() => 0, () => 0.99, () => 0.5]) {
     const director = new EncounterDirector(random);
     const patterns: string[] = [];
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 24; i++) {
       director.update(30, false, false);
       assert.equal(director.phase, 'WARNING');
       patterns.push(director.pattern);
@@ -139,7 +155,7 @@ test('field shuffle visits every pattern before repeating and never repeats at b
       director.update(6, false, false);
     }
     for (let i = 1; i < patterns.length; i++) assert.notEqual(patterns[i], patterns[i - 1]);
-    for (let i = 0; i < patterns.length; i += 5) assert.equal(new Set(patterns.slice(i, i + 5)).size, 5);
+    for (let i = 0; i < patterns.length; i += FIELD_PATTERNS.length) assert.equal(new Set(patterns.slice(i, i + FIELD_PATTERNS.length)).size, FIELD_PATTERNS.length);
     director.reset();
     director.update(8, false, false);
     assert.equal(director.pattern, patterns[0]);
@@ -149,6 +165,8 @@ test('field shuffle visits every pattern before repeating and never repeats at b
 test('patterns differ in material and navigation while preserving reachable open routes', () => {
   const layouts = new Set<string>();
   const kinds = new Set<string>();
+  let giantCount = 0;
+  let minimumDepthSpan = Infinity;
   for (const pattern of FIELD_PATTERNS) {
     for (const origin of [-5, 0, 5]) {
       for (const seed of [0, 0.25, 0.99]) {
@@ -158,7 +176,10 @@ test('patterns differ in material and navigation while preserving reachable open
           assert.ok(Math.abs(row.core.x) <= 7 && Math.abs(row.core.y) <= 4);
           assert.ok(Math.hypot(row.core.x - previous.x, row.core.y - previous.y) <= 2.01);
           assert.ok(row.hazards.length >= 3 && row.hazards.length <= 10);
+          const depths = row.hazards.map(hazard => hazard.depth);
+          minimumDepthSpan = Math.min(minimumDepthSpan, Math.max(...depths) - Math.min(...depths));
           for (const hazard of row.hazards) {
+            if ((hazard.kind === 'asteroid' || hazard.kind === 'ice') && hazard.scale >= 1.8) giantCount++;
             assert.ok(Math.hypot(hazard.x - row.core.x, hazard.y - row.core.y) >= hazard.scale + 1.25);
             assert.ok(Math.abs(hazard.x) <= 6.5 && Math.abs(hazard.y) <= 3.5);
             kinds.add(hazard.kind);
@@ -170,7 +191,9 @@ test('patterns differ in material and navigation while preserving reachable open
     layouts.add(JSON.stringify(fieldRow(pattern, 2, 0, 0.4)));
   }
   assert.equal(layouts.size, FIELD_PATTERNS.length);
-  assert.deepEqual([...kinds].sort(), ['asteroid', 'comet', 'ice', 'satellite', 'wreckage']);
+  assert.ok(giantCount > 0, 'seeded layouts include some giant rock and ice hazards');
+  assert.ok(minimumDepthSpan >= 32, 'obstacles within each wave are spread across distinct depth planes');
+  assert.deepEqual([...kinds].sort(), ['asteroid', 'astronaut-equipment', 'collision-debris', 'comet', 'ice', 'metallic-asteroid', 'meteoroid', 'micro-debris', 'ring-debris', 'rocket-stage', 'satellite', 'solar-crystal', 'space-mine', 'wreckage']);
 });
 
 test('each theme gets new seeded positions, depths, cadence and routes instead of an eight-row loop', context => {
@@ -191,7 +214,7 @@ test('each theme gets new seeded positions, depths, cadence and routes instead o
         assert.ok(new Set(row.hazards.map(hazard => hazard.depth)).size > 1);
         for (let i = 0; i < row.hazards.length; i++) {
           const a = row.hazards[i]!;
-          assert.ok(Math.abs(a.depth) <= 8);
+          assert.ok(Math.abs(a.depth) <= 32);
           for (const b of row.hazards.slice(i + 1)) assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= a.scale + b.scale + 0.15);
         }
       }
@@ -271,6 +294,79 @@ test('long updates do not stack field rows and retry restarts the route without 
   manager.dispose();
 });
 
+test('rocks and ice have size-based health, progressive visible cracks and persist until final hit', context => {
+  let roll = 0.4;
+  context.mock.method(Math, 'random', () => roll);
+  const { manager, player, root } = fixture();
+  manager.update(0.3, 0, player);
+  const bounds = new THREE.Box3(new THREE.Vector3(-4, -4, -12), new THREE.Vector3(4, 4, 0));
+  const hit = new THREE.Vector3();
+  for (let index = 0; index < 2; index++) {
+    const kind = index === 0 ? 'asteroid' : 'ice';
+    manager.reset();
+    if (kind === 'ice') roll = 0.99;
+    manager.update(0.01, 0, player);
+    manager.update(3, 0, player);
+    const rock = root.children.find(child => child.visible && child.name === kind)!;
+    assert.ok(rock);
+    rock.position.set(0, 0, -10);
+    const maxHealth = rock.userData.maxHealth;
+    assert.equal(maxHealth, Math.max(1, Math.min(5, Math.ceil(rock.scale.x * 3))));
+    for (let strike = 1; strike < maxHealth; strike++) {
+      const impact: DebrisImpact = { kind: 'asteroid', scale: 1 };
+      assert.equal(manager.clearOverlapping(bounds, hit, impact), true);
+      assert.equal(impact.destroyed, false);
+      assert.equal(impact.health, maxHealth - strike);
+      assert.equal(rock.visible, true);
+      const expectedStages = Math.min(3, Math.ceil(strike / maxHealth * 3));
+      assert.equal(rock.children.filter(child => child.name.includes('-crack-') && child.visible).length, expectedStages);
+    }
+    const impact: DebrisImpact = { kind: 'asteroid', scale: 1 };
+    assert.equal(manager.clearOverlapping(bounds, hit, impact), true);
+    assert.equal(impact.destroyed, true);
+    assert.equal(rock.visible, false);
+    roll = 0.9;
+    manager.reset();
+    manager.update(0.3, 0, player);
+  }
+  manager.dispose();
+});
+
+test('giant asteroids and ice split into four independently targetable shards', () => {
+  const { manager, player } = fixture();
+  const pool = (manager as unknown as { pool: { kind: string; active: boolean; canSplit: boolean; health: number; maxHealth: number; radius: number; scale: number; object: THREE.Group; solid: THREE.Mesh; damageStages: THREE.LineSegments[] }[] }).pool;
+  const bounds = new THREE.Box3(new THREE.Vector3(-10, -10, -14), new THREE.Vector3(10, 10, 0));
+  const hit = new THREE.Vector3();
+  for (const kind of ['asteroid', 'ice']) {
+    manager.reset();
+    const giant = pool.find(item => item.kind === kind && !item.active)!;
+    giant.active = true;
+    giant.canSplit = true;
+    giant.health = giant.maxHealth = 5;
+    giant.radius = 2.2;
+    giant.scale = 2.2;
+    giant.object.visible = true;
+    giant.object.position.set(0, 0, -10);
+    giant.object.scale.setScalar(2.2);
+    giant.solid.rotation.set(0, 0, 0);
+    for (const item of pool) if (item !== giant) item.object.position.x = 100;
+    for (let strike = 1; strike < 5; strike++) assert.equal(manager.clearOverlapping(bounds, hit), true);
+    const impact: DebrisImpact = { kind: kind === 'ice' ? 'ice' : 'asteroid', scale: giant.scale };
+    assert.equal(manager.clearOverlapping(bounds, hit, impact), true);
+    assert.equal(impact.destroyed, true);
+    assert.equal(impact.fragments?.length, 4);
+    assert.equal(giant.object.visible, false);
+    const shards = pool.filter(item => item.active && item.object.userData.isSplitFragment === true);
+    assert.equal(shards.length, 4);
+    for (const shard of shards) {
+      const shardBounds = new THREE.Box3().setFromCenterAndSize(shard.object.position, new THREE.Vector3(1, 1, 2));
+      assert.equal(manager.targetIn(shardBounds, hit), true);
+      assert.equal(manager.clearOverlapping(shardBounds, hit), true);
+    }
+  }
+  manager.dispose();
+});
+
 test('satellites and wreckage spawn in normal flight, can be aimed at and cleared, and respect warp', context => {
   const { manager, player, root } = fixture();
   let roll = 0.73;
@@ -305,7 +401,7 @@ test('satellites and wreckage spawn in normal flight, can be aimed at and cleare
 });
 
 test('near misses score once after safely passing, never on collisions, warp or immunity', context => {
-  context.mock.method(Math, 'random', () => 0.5);
+  context.mock.method(Math, 'random', () => 0.4);
   for (const protection of ['none', 'warp', 'immunity', 'collision']) {
     const { manager, player, root } = fixture();
     manager.update(3, 0, player);
@@ -322,7 +418,7 @@ test('near misses score once after safely passing, never on collisions, warp or 
 });
 
 test('a protected close pass cannot become a near miss after immunity ends', context => {
-  context.mock.method(Math, 'random', () => 0.5);
+  context.mock.method(Math, 'random', () => 0.4);
   const { manager, player, root } = fixture();
   manager.update(3, 0, player);
   const rock = root.children.find(child => child.visible && child.name === 'asteroid')!;

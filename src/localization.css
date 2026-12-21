@@ -1,6 +1,10 @@
 .language-control { display: flex; align-items: center; gap: 8px; color: #d5e4ed; font-size: 12px; }
-.language-control select { min-height: 44px; padding: 6px 10px; color: #e9f6ff; background: #102330; border: 1px solid #638da5; border-radius: 4px; font: inherit; }
-.language-control select:focus-visible, .controls-guide summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.language-switch { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid #466372; border-radius: 8px; background: linear-gradient(145deg, #0b1821, #101f29); box-shadow: inset 0 1px #ffffff0a, 0 4px 14px #0005; }
+.language-switch button { min-width: 46px; min-height: 36px; padding: 5px 10px; border: 1px solid transparent; border-radius: 5px; background: transparent; color: #a8bdc7; font: 600 14px/1.2 system-ui, sans-serif; cursor: pointer; transition: color .18s, border-color .18s, background .18s, box-shadow .18s; }
+.language-switch button:hover { color: #f0f8fa; background: #ffffff0b; }
+.language-switch button[aria-pressed="true"] { color: #eaffc4; border-color: #9bc84c; background: linear-gradient(145deg, #324b25, #1b2c1e); box-shadow: inset 0 1px #ffffff15, 0 0 12px #c7ff5e1c; }
+.language-switch button:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+.pause-tools .language-switch button { min-width: 54px; }
 .topbar .language-control > span { display: none; }
 .controls-guide { pointer-events: auto; text-align: left; color: #e0edf5; font-size: 13px; }
 .controls-guide summary { cursor: pointer; padding: 12px; min-height: 44px; background: #102330; border: 1px solid #638da5; border-radius: 4px; }
@@ -35,7 +39,8 @@ html[lang="th"] .micro-label, html[lang="th"] .sound-button, html[lang="th"] .zo
   .topbar .volume-control > span { display: none; }
   .topbar .sound-controls { gap: 6px; }
   #game-over { top: 100px; }
-  .language-control select { max-width: 90px; padding: 6px; font-size: 12px; }
+  .language-switch button { min-width: 42px; min-height: 34px; padding: 4px 8px; font-size: 13px; }
+  .pause-tools .language-switch button { min-width: 50px; }
   .controls-guide dl > div { grid-template-columns: 1fr; gap: 4px; }
   .stage-announcement { bottom: 8px; font-size: 11px; padding: 4px 8px; }
   html[lang="th"] h1 { font-size: clamp(48px, 13vw, 72px); }
