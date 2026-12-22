@@ -24,6 +24,7 @@ export class Audio {
   private sampleRequests = new Set<AbortController>();
   private horizonActive = false;
   private horizonSource: AudioBufferSourceNode | null = null;
+  private horizonGain: GainNode | null = null;
   private suspended = true;
 
   constructor() {
@@ -139,7 +140,8 @@ export class Audio {
       const source = this.context.createBufferSource();
       source.buffer = this.shotBuffer;
       const gain = this.context.createGain();
-      gain.gain.value = 0.325;
+      // Rapid fire overlaps several samples; leave headroom beneath the engine.
+      gain.gain.value = 0.04;
       source.connect(gain).connect(this.master);
       this.trackVoice(source, [gain]);
       source.start(this.context.currentTime);
@@ -209,11 +211,17 @@ export class Audio {
     const source = this.horizonSource = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
-    source.connect(this.master);
+    const gain = this.horizonGain = context.createGain();
+    gain.gain.value = 0.08;
+    source.connect(gain).connect(this.master);
     source.onended = () => {
       source.onended = null;
       source.disconnect();
-      if (this.horizonSource === source) this.horizonSource = null;
+      gain.disconnect();
+      if (this.horizonSource === source) {
+        this.horizonSource = null;
+        this.horizonGain = null;
+      }
     };
     source.start(context.currentTime);
   }
@@ -222,6 +230,8 @@ export class Audio {
     const source = this.horizonSource;
     if (!source) return;
     this.horizonSource = null;
+    this.horizonGain?.disconnect();
+    this.horizonGain = null;
     source.onended = null;
     try { source.stop(); } catch { /* The context may already be closed. */ }
     source.disconnect();
@@ -229,7 +239,7 @@ export class Audio {
 
   /** Plays immediately when ready, never queues an explosion behind a sample load. */
   alienDestroyed(): void {
-    if (!this.canPlay() || this.playSample('alien', 0.7)) return;
+    if (!this.canPlay() || this.playSample('alien', 0.08)) return;
     this.tone(130, 35, 0.4, 'triangle', 0.3);
     this.debris(0.35, 2400, 300, 0.3);
   }
@@ -263,7 +273,7 @@ export class Audio {
 
   /** Obstacle sample with material-specific fallback; preserves the ship's engine. */
   shatter(kind: 'asteroid' | 'ice' | 'comet' | 'metal'): void {
-    if (!this.canPlay() || this.playSample('broken', 0.7)) return;
+    if (!this.canPlay() || this.playSample('broken', 0.08)) return;
     if (kind === 'metal') {
       this.tone(180, 60, 0.24, 'triangle', 0.2);
       this.debris(0.25, 4200, 850, 0.25);
