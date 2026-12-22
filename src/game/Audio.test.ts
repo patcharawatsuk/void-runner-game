@@ -386,12 +386,15 @@ test('horizon is idempotent and follows exit, mute, suspend, resume, and disposa
   const firstLoop = context.sources.at(-1)!;
   assert.equal(firstLoop.loop, true);
   assert.equal(firstLoop.buffer, context.decodedBuffers[1]);
-  assert.deepEqual(firstLoop.connections, [context.nodes[0]]);
+  const loopGain = firstLoop.connections[0]!;
+  assert.ok(loopGain.gain.value < 0.12, 'ambience is attenuated below engine gain');
+  assert.deepEqual(loopGain.connections, [context.nodes[0]]);
   audio.horizon(true);
   await audio.unlock();
   assert.equal(context.sources.length, 2);
   audio.toggle();
   assert.equal(firstLoop.disconnected, true);
+  assert.equal(loopGain.disconnected, true);
   audio.toggle();
   const secondLoop = context.sources.at(-1)!;
   assert.notEqual(secondLoop, firstLoop);
