@@ -139,15 +139,15 @@ export class Audio {
       const source = this.context.createBufferSource();
       source.buffer = this.shotBuffer;
       const gain = this.context.createGain();
-      gain.gain.value = 0.65;
+      gain.gain.value = 0.325;
       source.connect(gain).connect(this.master);
       this.trackVoice(source, [gain]);
       source.start(this.context.currentTime);
       source.stop(this.context.currentTime + this.shotBuffer.duration);
       return;
     }
-    this.tone(1450, 180, 0.14, 'triangle', 0.2);
-    this.tone(180, 65, 0.08, 'sine', 0.12);
+    this.tone(1450, 180, 0.14, 'triangle', 0.1);
+    this.tone(180, 65, 0.08, 'sine', 0.06);
   }
 
   private canPlay(): boolean {

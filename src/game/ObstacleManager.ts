@@ -334,6 +334,26 @@ export class ObstacleManager {
   private readonly childFragmentPool: PooledObstacle[] = [];
   private readonly previousPlayer = new THREE.Vector3();
   private readonly clearanceBounds = new THREE.Box3();
+  private readonly collisionMatrix = new THREE.Matrix4();
+  private readonly inverseVisualScale = new THREE.Vector3(1, 1, 1);
+  private visualScale = 1;
+
+  setMobileVisuals(mobile: boolean): void {
+    const scale = mobile ? 1.3 : 1;
+    if (scale === this.visualScale) return;
+    this.visualScale = scale;
+    this.inverseVisualScale.setScalar(1 / scale);
+    for (const item of this.pool) {
+      if (item.kind !== 'core') item.object.scale.setScalar(item.scale * scale);
+    }
+  }
+
+  private updateCollisionBounds(item: PooledObstacle): void {
+    item.solid.updateWorldMatrix(true, false);
+    // Remove presentation scaling from the solid's axes, retaining its world position.
+    this.collisionMatrix.copy(item.solid.matrixWorld).scale(this.inverseVisualScale);
+    this.clearanceBounds.copy(item.solid.geometry.boundingBox!).applyMatrix4(this.collisionMatrix);
+  }
   private readonly aimRay = new THREE.Ray();
   private readonly aimIntersection = new THREE.Vector3();
   private previousPlayerValid = false;
@@ -676,8 +696,8 @@ export class ObstacleManager {
     let found = false;
     for (const item of this.pool) {
       if (!item.active || item.kind === 'core') continue;
-      item.solid.updateWorldMatrix(true, false);
-      this.clearanceBounds.copy(item.solid.geometry.boundingBox!).applyMatrix4(item.solid.matrixWorld).expandByScalar(0.09);
+      this.updateCollisionBounds(item);
+      this.clearanceBounds.expandByScalar(0.09);
       if (!this.aimRay.intersectBox(this.clearanceBounds, this.aimIntersection)) continue;
       const distance = this.aimRay.origin.distanceToSquared(this.aimIntersection);
       if (distance < nearest) {
@@ -700,9 +720,8 @@ export class ObstacleManager {
     let nearest: PooledObstacle | undefined;
     for (const item of this.pool) {
       if (!item.active || item.kind === 'core') continue;
-      item.solid.updateWorldMatrix(true, false);
       // Never include the comet's translucent decoration in projectile clearance.
-      this.clearanceBounds.copy(item.solid.geometry.boundingBox!).applyMatrix4(item.solid.matrixWorld);
+      this.updateCollisionBounds(item);
       if (bounds.intersectsBox(this.clearanceBounds) && (!nearest || item.object.position.z > nearest.object.position.z)) nearest = item;
     }
     return nearest;
@@ -752,7 +771,7 @@ export class ObstacleManager {
         );
         child.object.rotation.set(0, 0, 0);
         child.scale = fragmentScale;
-        child.object.scale.setScalar(fragmentScale);
+        child.object.scale.setScalar(fragmentScale * this.visualScale);
         child.maxHealth = child.health = Math.max(1, Math.min(5, Math.ceil(fragmentScale * 3)));
         child.canSplit = false;
         child.object.userData.isSplitFragment = true;
@@ -791,7 +810,7 @@ export class ObstacleManager {
       item.maxHealth = item.health = ROCK_KINDS.has(hazard.kind) ? Math.max(1, Math.min(5, Math.ceil(item.scale * 3))) : 1;
       item.object.userData.health = item.health;
       item.object.userData.maxHealth = item.maxHealth;
-      item.object.scale.setScalar(item.scale);
+      item.object.scale.setScalar(item.scale * this.visualScale);
     }
     this.recoveryX = row.core.x;
     this.recoveryY = row.core.y;
@@ -859,7 +878,7 @@ export class ObstacleManager {
       const giant = (kind === 'asteroid' || kind === 'ice') && Math.random() < 0.15;
       item.canSplit = giant;
       item.scale = giant ? random(1.7, 2.5) : kind === 'asteroid' || kind === 'ice' ? random(0.55, 1.65) : kind === 'micro-debris' ? random(0.38, 0.66) : random(0.8, 1.65);
-      item.object.scale.setScalar(item.scale);
+      item.object.scale.setScalar(item.scale * this.visualScale);
       item.maxHealth = item.health = ROCK_KINDS.has(kind) ? Math.max(1, Math.min(5, Math.ceil(item.scale * 3))) : 1;
       item.object.userData.health = item.health;
       item.object.userData.maxHealth = item.maxHealth;

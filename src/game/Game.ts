@@ -761,6 +761,7 @@ export class Game {
     if (sizeChanged) this.releasePointer();
     this.camera.aspect = width / height;
     const view = flightView(this.touchDisplay.matches, this.camera.aspect);
+    this.obstacles.setMobileVisuals(this.touchDisplay.matches);
     const menu = this.state === 'MENU';
     this.camera.fov = menu ? 52 : view.fov;
     this.cameraDepth = menu ? (width <= 700 ? 22 : 15) : view.depth;
