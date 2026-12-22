@@ -1,4 +1,5 @@
 #rotate-hint { display: none; }
+.touch-device.playing .vignette { background: radial-gradient(ellipse, transparent 58%, #05051040); }
 
 #touch-joystick {
   position: fixed;

@@ -5,6 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PlayerShip } from './PlayerShip';
 import { FrameLoop } from './FrameLoop';
+import { flightView } from './FlightView';
 import { AdaptiveDisplay, displayProfile } from './DisplayProfile';
 import { TouchJoystick } from './TouchJoystick';
 import type { ScreenPages } from './ScreenPages';
@@ -130,6 +131,7 @@ export class Game {
   private readonly joystickView = element('touch-joystick');
   private readonly joystickKnob = element('joystick-knob');
   private cameraDepth = 15;
+  private cameraHeight = 2;
   private portrait = false;
   private contextLost = false;
   private renderWidth = 0;
@@ -758,10 +760,14 @@ export class Game {
     const sizeChanged = width !== this.renderWidth || height !== this.renderHeight;
     if (sizeChanged) this.releasePointer();
     this.camera.aspect = width / height;
-    this.cameraDepth = this.state === 'MENU'
-      ? (width <= 700 ? 22 : 15)
-      : Math.max(15, 8.7 / (Math.tan(THREE.MathUtils.degToRad(26)) * this.camera.aspect));
-    this.camera.position.set(0, 2, this.cameraDepth);
+    const view = flightView(this.touchDisplay.matches, this.camera.aspect);
+    const menu = this.state === 'MENU';
+    this.camera.fov = menu ? 52 : view.fov;
+    this.cameraDepth = menu ? (width <= 700 ? 22 : 15) : view.depth;
+    this.cameraHeight = menu ? 2 : view.height;
+    this.renderer.toneMappingExposure = this.touchDisplay.matches ? 1.4 : 1.3;
+    this.bloom.strength = this.touchDisplay.matches ? 0.38 : 0.34;
+    this.camera.position.set(0, this.cameraHeight, this.cameraDepth);
     this.camera.lookAt(0, 0, -12);
     this.camera.updateProjectionMatrix();
     const profile = displayProfile(this.touchDisplay.matches, width, height, window.devicePixelRatio);
@@ -792,7 +798,7 @@ export class Game {
       this.composer.render();
       return;
     }
-    this.camera.position.set(0, 2, this.cameraDepth);
+    this.camera.position.set(0, this.cameraHeight, this.cameraDepth);
     if (this.state === 'MENU') {
       this.cosmos.update(this.reducedMotion ? 0 : dt, 0, true);
       this.player.update(dt, true, this.viewport.clientWidth <= 700);

@@ -1,0 +1,24 @@
+#install-hint {
+  position: fixed;
+  z-index: 14;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(340px, calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid #52778b;
+  border-radius: 12px;
+  background: #0b1b2b;
+  box-shadow: 0 8px 24px #0008;
+  color: #edf8ff;
+  font: 14px/1.5 system-ui, sans-serif;
+}
+#install-hint[hidden], #install-hint button[hidden] { display: none; }
+#install-hint strong { display: block; padding-right: 38px; font-size: 15px; }
+#install-hint p { margin: 10px 0; color: #c7dbe7; }
+#install-hint button { min-height: 44px; touch-action: manipulation; font: inherit; }
+#dismiss-install { position: absolute; top: 4px; right: 4px; width: 44px; border: 0; background: transparent; color: #edf8ff; font-size: 26px!important; }
+#install-app { width: 100%; border: 0; border-radius: 6px; background: #c7ff5e; color: #111a20; font-weight: 700!important; }
+#install-hint button:focus-visible { outline: 2px solid #86ddff; outline-offset: 2px; }
+@media (orientation: landscape) { #install-hint { width: min(310px, 44vw); } }
