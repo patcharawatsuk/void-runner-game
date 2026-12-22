@@ -87,7 +87,7 @@ function distanceToSegment(point: Point, start: Point, end: Point): number {
 }
 
 /** Reserve both transitions, including depth-staggered hazards arriving before/after the core. */
-export function fieldRow(pattern: FieldPattern, row: number, originX: number, seed: number): FieldRow {
+export function fieldRow(pattern: FieldPattern, row: number, originX: number, seed: number, materials: readonly HazardKind[] = MATERIALS[pattern]): FieldRow {
   const theme = FIELD_PATTERNS.indexOf(pattern);
   const random = randomFor(seed, 10 + row * 7 + theme);
   const { previous, core, next } = routeAt(row, originX, seed);
@@ -112,7 +112,7 @@ export function fieldRow(pattern: FieldPattern, row: number, originX: number, se
       x = center.x + Math.cos(arc) * radius;
       y = center.y + Math.sin(arc) * radius * 0.65;
     }
-    const kind = MATERIALS[pattern][Math.floor(random() * MATERIALS[pattern].length)]!;
+    const kind = materials[Math.floor(random() * materials.length)]!;
     const scale = 0.65 + random() * 0.65;
     if (Math.abs(x) > 6.2 || Math.abs(y) > 3.3) continue;
     const point = { x, y };

@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PlayerShip } from './PlayerShip';
 import { FrameLoop } from './FrameLoop';
-import { displayProfile } from './DisplayProfile';
+import { AdaptiveDisplay, displayProfile } from './DisplayProfile';
 import { TouchJoystick } from './TouchJoystick';
 import type { ScreenPages } from './ScreenPages';
 import { ObstacleManager, ObstacleUpdate } from './ObstacleManager';
@@ -131,6 +131,12 @@ export class Game {
   private readonly joystickKnob = element('joystick-knob');
   private cameraDepth = 15;
   private portrait = false;
+  private contextLost = false;
+  private renderWidth = 0;
+  private renderHeight = 0;
+  private renderRatio = 0;
+  private hudElapsed = 0;
+  private readonly adaptiveDisplay = new AdaptiveDisplay();
   private readonly touchDisplay = matchMedia('(pointer: coarse)');
   private disposed = false;
   private readonly reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -275,7 +281,7 @@ export class Game {
       if (hit) {
         this.particles.burst(hit.position, hit.destroyed, hit.color);
         if (hit.destroyed) {
-          this.audio.shatter('comet');
+          this.audio.alienDestroyed();
           this.cleared++;
           this.score += 300;
           this.recordSkill();
@@ -366,6 +372,7 @@ export class Game {
     this.visitors.reset();
     this.nebula.reset();
     this.horizon.reset();
+    this.audio.horizon(false);
     this.horizonEffects.reset();
     this.setCosmicVisibility(true);
     element('horizon-status').hidden = true;
@@ -399,7 +406,8 @@ export class Game {
   }
 
   private resume(): void {
-    if (this.state !== 'PAUSED') return;
+    if (this.state !== 'PAUSED' || this.contextLost || document.hidden || this.portrait) return;
+    this.resize();
     this.state = 'PLAYING';
     this.loop.setRunning(true);
     this.keys.clear();
@@ -475,7 +483,15 @@ export class Game {
     element('read-fact').addEventListener('click', () => { this.pause(); this.pages?.show('pause-screen', 1); }, options);
     element('continue').addEventListener('click', () => this.resume(), options);
     element('exit-flight').addEventListener('click', () => this.exitToMenu(), options);
-    this.ui.warpButton.addEventListener('click', () => this.warp(), options);
+    this.ui.warpButton.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || this.state !== 'PLAYING') return;
+      event.preventDefault();
+      void this.audio.unlock();
+      this.warp();
+    }, options);
+    this.ui.warpButton.addEventListener('click', event => {
+      if (event.detail === 0) this.warp();
+    }, options);
     this.ui.fireButton.addEventListener('pointerdown', event => {
       if (event.button !== 0 || this.state !== 'PLAYING' || this.firePointer !== null) return;
       event.preventDefault();
@@ -564,9 +580,15 @@ export class Game {
       this.keys.clear();
       this.releasePointer();
       this.releaseFire();
-      this.loop.setVisible(!document.hidden);
+      this.loop.setVisible(!document.hidden && !this.contextLost);
       if (document.hidden) { this.pause(); this.audio.suspend(); }
-      else if (this.state === 'PLAYING') void this.audio.unlock();
+      else this.restoreViewport();
+    }, options);
+    window.addEventListener('pageshow', () => this.restoreViewport(), options);
+    window.addEventListener('pagehide', () => {
+      this.pause();
+      this.loop.setVisible(false);
+      this.audio.suspend();
     }, options);
     this.viewport.addEventListener('pointerdown', event => {
       if (event.button !== 0 || event.pointerType === 'mouse' || this.state !== 'PLAYING') return;
@@ -603,19 +625,28 @@ export class Game {
     }
     this.renderer.domElement.addEventListener('webglcontextlost', event => {
       event.preventDefault();
+      this.contextLost = true;
+      this.pause();
       this.releasePointer();
       this.releaseFire();
-      this.loop.dispose();
-      this.audio.thrust(false);
+      this.loop.setVisible(false);
+      this.audio.suspend();
       const error = element('error');
-      error.textContent = this.text('การเชื่อมต่อกราฟิกขัดข้อง โหลดหน้าใหม่เพื่อกู้คืนระบบการบิน', 'The graphics connection was interrupted. Reload the page to restore flight systems.');
+      error.textContent = this.text('กำลังกู้คืนภาพเกม… หากภาพไม่กลับมาให้โหลดหน้าใหม่', 'Restoring graphics… Reload if the display does not recover.');
       error.hidden = false;
+    }, options);
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      this.contextLost = false;
+      this.composer.reset();
+      this.renderWidth = this.renderHeight = this.renderRatio = 0;
+      element('error').hidden = true;
+      this.restoreViewport();
     }, options);
   }
 
   private async start(): Promise<void> {
     if (this.state === 'MENU' && this.pages?.enterMenu()) return;
-    if (this.launching || this.cloud.hasPending || this.cloud.status === 'loading' || this.cloud.busy || this.state === 'PLAYING' || this.state === 'PAUSED' || (this.state === 'GAME_OVER' && this.crashTime < 0.7)) return;
+    if (this.contextLost || document.hidden || this.launching || this.cloud.hasPending || this.cloud.status === 'loading' || this.cloud.busy || this.state === 'PLAYING' || this.state === 'PAUSED' || (this.state === 'GAME_OVER' && this.crashTime < 0.7)) return;
     if (this.state === 'MENU') this.pages?.show('menu');
     if (this.state === 'MENU' && !this.leaderboard.prepareRun()) return;
     void this.audio.unlock();
@@ -678,6 +709,7 @@ export class Game {
     this.crashTime = 0;
     this.particles.burst(this.player.group.position, true);
     this.player.group.visible = false;
+    this.audio.horizon(false);
     this.audio.crash();
     const finalScore = Math.floor(this.score);
     const isRecord = finalScore > this.best;
@@ -710,10 +742,21 @@ export class Game {
     this.reticle.style.top = `${(1 - this.aimPosition.y) * 0.5 * this.viewport.clientHeight}px`;
   }
 
+  private restoreViewport(): void {
+    if (this.disposed || document.hidden || this.contextLost) return;
+    this.resize();
+    this.loop.setVisible(true);
+    this.loop.invalidate();
+  }
+
   private readonly resize = (): void => {
-    const width = Math.max(1, this.viewport.clientWidth);
-    const height = Math.max(1, this.viewport.clientHeight);
-    this.releasePointer();
+    if (this.disposed || document.hidden || this.contextLost) return;
+    const width = this.viewport.clientWidth;
+    const height = this.viewport.clientHeight;
+    // App switching can temporarily report a zero-sized visual viewport.
+    if (width < 2 || height < 2) return;
+    const sizeChanged = width !== this.renderWidth || height !== this.renderHeight;
+    if (sizeChanged) this.releasePointer();
     this.camera.aspect = width / height;
     this.cameraDepth = this.state === 'MENU'
       ? (width <= 700 ? 22 : 15)
@@ -729,18 +772,22 @@ export class Game {
       if (profile.portrait) this.pause();
       this.portrait = profile.portrait;
     }
-    const ratio = profile.pixelRatio;
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(width, height);
-    this.composer.setPixelRatio(ratio);
-    this.composer.setSize(width, height);
-    // Touch displays trade only pixel resolution for a bounded rendering budget.
-    this.bloom.setSize(width * profile.bloomRatio, height * profile.bloomRatio);
+    const ratio = profile.pixelRatio * (this.touchDisplay.matches ? this.adaptiveDisplay.scale : 1);
+    if (sizeChanged || ratio !== this.renderRatio) {
+      this.renderer.setPixelRatio(ratio);
+      this.renderer.setSize(width, height);
+      this.composer.setPixelRatio(ratio);
+      this.composer.setSize(width, height);
+      this.bloom.setSize(width * Math.min(ratio, profile.bloomRatio), height * Math.min(ratio, profile.bloomRatio));
+      this.renderWidth = width;
+      this.renderHeight = height;
+      this.renderRatio = ratio;
+    }
     this.loop.invalidate();
   };
 
   private readonly frame = (dt: number): void => {
-    if (this.disposed || document.hidden) return;
+    if (this.disposed || document.hidden || this.contextLost) return;
     if (this.state === 'PAUSED') {
       this.composer.render();
       return;
@@ -752,10 +799,12 @@ export class Game {
       this.stars.update(dt, this.reducedMotion ? 1 : 5);
       this.obstacles.update(dt * 0.35, 8, null, false, true, this.normalObstacles);
     } else if (this.state === 'PLAYING') {
+      if (this.touchDisplay.matches && this.adaptiveDisplay.update(dt)) this.resize();
       this.activeSeconds += dt;
       this.importantToast = Math.max(0, this.importantToast - dt);
       this.hitFeedback = Math.max(0, this.hitFeedback - dt);
       this.combo.update(dt, this.director.resting);
+      this.director.setStage(journeyAt(this.routeTime).zone.name);
       const field = this.director.update(dt, this.horizon.phase !== 'DORMANT' || this.visitors.approaching, this.obstacles.hazardsRemain);
       this.obstacles.setEncounter(this.director.spawnMode, this.director.corridorX, this.director.pattern, this.director.patternSeed);
       if (field.completed) {
@@ -786,12 +835,14 @@ export class Game {
       this.player.setWarp(this.exploration.warping);
       const transit = this.horizon.update(dt, speed, this.player.group.position, journeyAt(this.routeTime).index, JOURNEY_ZONES.length, !this.director.exclusive && !this.visitors.approaching);
       this.player.drag(this.horizon.pull.x, this.horizon.pull.y);
+      this.audio.horizon(this.horizon.phase === 'STORM');
       if (transit.entered) this.audio.warp();
       if (transit.destination !== null) {
         this.routeTime = transit.destination * ZONE_SECONDS;
         this.cosmos.reset();
         this.audio.pickup(3);
       }
+      this.obstacles.setStage(journeyAt(this.routeTime).zone.name);
       const stageChanged = this.announcement.update(Math.floor(this.routeTime / ZONE_SECONDS), dt);
       if (stageChanged) {
         const notice = element('stage-announcement');
@@ -860,7 +911,11 @@ export class Game {
       this.ui.toast.classList.toggle('visible', this.toastTime > 0);
       this.particles.update(dt);
       this.audio.thrust(true, speed);
-      this.updateHud(speed);
+      this.hudElapsed += dt;
+      if (this.hudElapsed >= 0.1 || dt === 0 || damaged) {
+        this.hudElapsed = 0;
+        this.updateHud(speed);
+      }
       this.updateReticle();
       if (this.hull.value === 0) this.crash();
     } else {
@@ -891,8 +946,8 @@ export class Game {
     const phase = this.director.phase;
     this.ui.fieldNotice.hidden = phase === 'CRUISE';
     this.ui.fieldNotice.dataset.phase = phase;
-    const fieldName = localizeStatus(this.director.fieldName, this.language);
-    const fieldHint = localizeStatus(this.director.fieldHint, this.language);
+    const fieldName = `${localizedJourneyZone(journeyAt(this.routeTime).zone, this.language).name} · ${this.text('สนามสิ่งกีดขวาง', 'DEBRIS FIELD')}`;
+    const fieldHint = this.text('วัตถุตามบริเวณที่บิน · ตามคอร์ผ่านช่องว่าง', 'Regional debris · Follow cores through gaps');
     const fieldMessage = phase === 'WARNING'
       ? `◇ ${fieldName} · ${fieldHint} · ${this.director.remaining > 0 ? `${this.text('เตรียม', 'Ready in')} ${Math.ceil(this.director.remaining)}s` : this.text('รอทางโล่ง', 'Waiting for clear space')}`
       : phase === 'RECOVERY' ? `✓ ${this.text('พัก', 'RECOVERY')} ${Math.ceil(this.director.remaining)}s · ${this.text('เก็บคอร์ · พักเวลาคอมโบ', 'Collect cores · Chain timer paused')}`
@@ -920,7 +975,12 @@ export class Game {
     this.ui.energy.value = this.exploration.energy;
     this.ui.energyLabel.textContent = `${this.exploration.energy}/100`;
     this.ui.warpButton.setAttribute('aria-disabled', String(this.exploration.warping || this.exploration.energy < 50));
-    this.ui.warpButton.textContent = this.exploration.warping ? `${this.text('กำลังวาร์ป', 'PHASING')} ${this.exploration.warpRemaining.toFixed(1)}s` : this.exploration.energy < 50 ? `WARP · ${this.text('พลังงาน', 'ENERGY')} ${this.exploration.energy}/50` : this.text('WARP พร้อม · คลิกขวา', 'WARP READY · Right click');
+    const warpLabel = this.exploration.warping ? `${this.text('กำลังวาร์ป', 'PHASING')} ${this.exploration.warpRemaining.toFixed(1)}s` : this.exploration.energy < 50 ? `WARP · ${this.text('พลังงาน', 'ENERGY')} ${this.exploration.energy}/50` : this.text('WARP พร้อม · คลิกขวา', 'WARP READY · Right click');
+    this.ui.warpButton.setAttribute('aria-label', warpLabel);
+    this.ui.warpButton.textContent = this.touchDisplay.matches
+      ? `WARP\n${this.exploration.warping ? `${this.exploration.warpRemaining.toFixed(1)}s` : this.exploration.energy < 50 ? `${this.exploration.energy}/50` : this.text('พร้อม', 'READY')}`
+      : warpLabel;
+    this.ui.fireButton.textContent = this.touchDisplay.matches ? this.text('ยิง\nFIRE', 'HOLD\nFIRE') : this.text('ยิงค้าง · FIRE', 'HOLD FIRE');
     this.ui.speed.textContent = formatWarpSpeed(journey.speedLy * (this.exploration.warping ? WARP_FACTOR : 1));
     this.ui.distance.textContent = formatLightYears(this.distance);
     element('distance-au').textContent = this.distance < 0.1 ? `${(this.distance * LY_IN_AU).toFixed(2)} AU` : this.text('ไฮเปอร์ไดรฟ์สมมติ', 'CINEMATIC HYPERDRIVE');

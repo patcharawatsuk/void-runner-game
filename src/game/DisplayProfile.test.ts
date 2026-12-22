@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { displayProfile } from './DisplayProfile.ts';
+import { AdaptiveDisplay, displayProfile } from './DisplayProfile.ts';
+
+test('adaptive mobile quality ignores isolated hitches and reduces only sustained slow frames', () => {
+  const quality = new AdaptiveDisplay();
+  for (let cycle = 0; cycle < 50; cycle++) {
+    assert.equal(quality.update(0.05), false);
+    for (let frame = 0; frame < 10; frame++) assert.equal(quality.update(1 / 60), false);
+  }
+  assert.equal(quality.scale, 1);
+  for (const dt of [0, -1, NaN, Infinity]) assert.equal(quality.update(dt), false);
+  const changes: number[] = [];
+  for (let frame = 0; frame < 600; frame++) if (quality.update(0.05)) changes.push(frame);
+  assert.equal(changes.length, 2);
+  assert.ok(changes[1]! - changes[0]! >= 160, 'cooldown prevents reallocating render targets repeatedly');
+  assert.equal(quality.scale, 2 / 3);
+  for (let frame = 0; frame < 600; frame++) assert.equal(quality.update(1 / 60), false);
+});
 
 test('touch displays cap DPR and physical pixels without reducing desktop resolution', () => {
   const phone = displayProfile(true, 844, 390, 3);

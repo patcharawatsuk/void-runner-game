@@ -553,6 +553,30 @@ test('director gates prevent fresh aliens and horizons without removing existing
   alien.dispose();
 });
 
+test('raiders become ready during a full field and recovery but never interrupt them', () => {
+  const scene = new THREE.Scene();
+  const alien = new AlienRaiders(scene);
+  const director = new EncounterDirector(() => 0.5);
+  const player = new THREE.Vector3();
+  try {
+    alien.escape();
+    director.update(8, false, false);
+    assert.equal(director.phase, 'WARNING');
+    let returnedToCruise = false;
+    for (let frame = 0; frame < 500; frame++) {
+      director.update(0.05, alien.approaching, false);
+      alien.update(0.05, 43, player, false, !director.exclusive);
+      if (director.phase === 'CRUISE') {
+        assert.equal(alien.approaching, true, 'ready raiders arrive as recovery ends, not another cooldown later');
+        returnedToCruise = true;
+        break;
+      }
+      assert.equal(alien.approaching, false, 'no spawn during warning, field, clearing or recovery');
+    }
+    assert.ok(returnedToCruise);
+  } finally { alien.dispose(); }
+});
+
 test('first raider gets a turn before the first field and the director waits for its volley', () => {
   const scene = new THREE.Scene();
   const alien = new AlienRaiders(scene);

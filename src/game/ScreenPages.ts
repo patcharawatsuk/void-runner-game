@@ -1,5 +1,6 @@
 import { controls, type Language } from './Localization';
 import { textPages } from './TextPages';
+import { requestLandscape } from './Landscape';
 
 type Label = readonly [string, string];
 interface PageTab { label: Label; panel: HTMLElement; button: HTMLButtonElement }
@@ -144,6 +145,7 @@ export class ScreenPages {
 
   enterMenu(): boolean {
     if (this.cover.hidden) return false;
+    void requestLandscape();
     this.cover.hidden = true;
     node('#menu').hidden = false;
     this.show('menu');

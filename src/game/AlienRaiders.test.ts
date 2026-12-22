@@ -27,6 +27,43 @@ function setup(context: { after: (callback: () => void) => void }) {
   return { scene, raiders, craft, lane, marker, root, bolts, player, update, hold };
 }
 
+test('edge formations and tracking drift stay reachable by straight counterfire', context => {
+  const { scene, raiders, root, player } = setup(context);
+  const spawner = new ObjectSpawner(scene);
+  context.after(() => spawner.dispose());
+  const crafts = root.children.filter(child => /^alien-raider(?:-\d+)?$/.test(child.name));
+  const hitPosition = new THREE.Vector3();
+  const aim = new THREE.Vector3();
+  for (let encounter = 0; encounter < 5; encounter++) {
+    player.set(encounter % 2 ? -7 : 7, encounter % 2 ? 4 : -4, 0);
+    raiders.update(encounter === 0 ? 6 : 7, 43, player, false);
+    assert.equal(crafts.filter(craft => craft.visible).length, encounter + 1);
+    for (let frame = 0; frame < 120; frame++) {
+      for (const craft of crafts.filter(craft => craft.visible)) {
+        assert.ok(Math.abs(craft.position.x) <= 7, 'formation must not escape horizontal firing lanes');
+        assert.ok(Math.abs(craft.position.y) <= 4, 'formation must not escape vertical firing lanes');
+      }
+      raiders.update(1 / 60, 43, player, false);
+    }
+    for (const craft of crafts.filter(craft => craft.visible)) {
+      if (!craft.visible) continue;
+      player.set(craft.position.x, craft.position.y, 0);
+      assert.equal(raiders.aimAt(player, aim), true);
+      // Use real straight projectiles, without expanding their hitboxes or adding homing.
+      let attempts = 0;
+      while (craft.visible && attempts++ < 20) {
+        assert.equal(spawner.spawn(player), true);
+        spawner.update(1, 0, bounds => {
+          if (!raiders.targetIn(bounds, hitPosition)) return false;
+          assert.ok(raiders.hit());
+          return true;
+        });
+      }
+      assert.equal(craft.visible, false, 'edge craft can be destroyed from a legal player position');
+    }
+  }
+});
+
 test('early approach warns, fires six fixed-lane shots at held-fire cadence, then rests before retargeting', context => {
   const { raiders, craft, lane, marker, bolts, player, update } = setup(context);
   update(5.5);
@@ -160,29 +197,49 @@ test('counterfire queries are non-damaging, repeated hits destroy only the targe
   assert.ok(raiders.approaching);
 });
 
-test('zero-duration warp slices are inert; escape clears shots and warp freezes cooldown', context => {
-  const { hold, update, raiders, craft, lane, bolts } = setup(context);
-  hold();
+test('blocked encounters count down without spawning and resume promptly without a backlog', context => {
+  const { raiders, craft, root, player } = setup(context);
+  raiders.update(4, 43, player, false, false);
+  assert.equal(craft.visible, false);
+  raiders.update(1.9, 43, player, false);
+  assert.equal(craft.visible, false);
+  raiders.update(0.1, 43, player, false);
+  assert.equal(craft.visible, true);
+  raiders.escape();
+  for (let frame = 0; frame < 600; frame++) raiders.update(0.05, 43, player, false, false);
+  assert.equal(raiders.approaching, false);
+  for (const dt of [0, -1, NaN, Infinity]) raiders.update(dt, 43, player, false);
+  assert.equal(craft.visible, false);
+  raiders.update(0.01, 43, player, false);
+  assert.equal(root.children.filter(child => /^alien-raider(?:-\d+)?$/.test(child.name) && child.visible).length, 2);
+  assert.equal(craft.visible, true);
+  raiders.reset();
+  raiders.update(5.9, 43, player, false);
+  assert.equal(craft.visible, false);
+  raiders.update(0.1, 43, player, false);
+  assert.equal(craft.visible, true);
+});
+
+test('zero warp slices are inert; active warp clears shots once and counts cooldown without spawning', context => {
+  const { update, raiders, craft, bolts } = setup(context);
+  update(6);
+  assert.equal(craft.visible, true);
   assert.deepEqual(update(0, true), quiet);
   assert.equal(craft.visible, true);
-  assert.equal(lane.visible, false);
-  update(1);
+  update(3);
   assert.ok(bolts.some(bolt => bolt.visible));
-  raiders.escape();
+  for (let frame = 0; frame < 60; frame++) assert.deepEqual(update(0.05, true), quiet);
   assert.equal(raiders.approaching, false);
-  assert.equal(craft.visible, false);
   assert.ok(bolts.every(bolt => !bolt.visible));
-  for (let i = 0; i < 5; i++) assert.deepEqual(update(100, true), quiet);
-  update(15.9);
+  update(6.9);
   assert.equal(craft.visible, false);
   update(0.1);
   assert.equal(craft.visible, true);
-  update(2);
-  update(1);
-  assert.ok(bolts.some(bolt => bolt.visible));
-  assert.deepEqual(update(0.01, true), quiet);
-  assert.equal(raiders.approaching, false);
-  assert.ok(bolts.every(bolt => !bolt.visible));
+  raiders.escape();
+  update(100, true);
+  assert.equal(craft.visible, false);
+  update(0.01);
+  assert.equal(craft.visible, true);
 });
 
 test('encounters eventually depart; remaining bolts keep approaching true and pools stay bounded', context => {

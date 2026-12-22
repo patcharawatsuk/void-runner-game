@@ -79,11 +79,12 @@
   .touch-device .combo-panel progress { margin: 4px 0; }
   .touch-device .pause-button { top: 0; right: 0; min-height: 48px; min-width: 76px; justify-content: center; padding: 8px; }
   .touch-device .pause-button kbd { display: none; }
-  .touch-device .ability-panel { bottom: 0; right: 0; width: 236px; padding: 8px; }
+  .touch-device .ability-panel { bottom: 0; right: 0; width: 168px; padding: 6px; background: #07162499; }
   .touch-device .ability-panel p, .touch-device .ability-panel small { display: none; }
   .touch-device .ability-panel .energy-heading { font-size: 12px; }
   .touch-device .ability-panel meter { margin: 4px 0 8px; }
-  .touch-device .ability-buttons button { min-height: 56px; font-size: 13px; }
+  .touch-device .ability-buttons { display: flex; justify-content: space-between; gap: 10px; }
+  .touch-device .ability-buttons button { flex: 0 0 64px; width: 64px; height: 64px; min-height: 64px; padding: 4px; border-radius: 50%; font: 600 13px/1.35 system-ui, sans-serif; letter-spacing: 0; white-space: pre-line; }
   .touch-device.playing .ability-panel ~ .zone-card { left: auto; right: 88px; top: 0; bottom: auto; width: 140px; max-width: 140px!important; padding: 0; background: none; border: 0; }
   .touch-device.playing .zone-card > :not(.read-fact) { display: none!important; }
   .touch-device .read-fact { min-height: 48px; margin: 0; font-size: 12px; }

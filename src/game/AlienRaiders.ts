@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FLIGHT_BOUNDS } from './rules.ts';
 
 interface Bolt {
   readonly mesh: THREE.Group;
@@ -252,11 +253,14 @@ export class AlienRaiders {
     // Main calls the warp slice even when it is zero: that must be a no-op.
     if (this.disposed || !Number.isFinite(dt) || dt <= 0) return result;
     if (warping) {
-      this.escape();
+      if (this.approaching) this.escape();
+      this.countdown = Math.max(0, this.countdown - dt);
+      this.previousValid = false;
       return result;
     }
     if (!finitePosition(player)) return result;
     if (!allowSpawn && !this.approaching) {
+      this.countdown = Math.max(0, this.countdown - dt);
       this.previousPlayer.copy(player);
       this.previousValid = true;
       return result;
@@ -283,7 +287,7 @@ export class AlienRaiders {
       remaining = Math.max(0, remaining - step);
       if (this.phase === 'idle') {
         const outgoingBolts = this.bolts.some(bolt => bolt.life > 0);
-        if (wasIdle && allowSpawn && !outgoingBolts) this.countdown = Math.max(0, this.countdown - step);
+        if (wasIdle && !outgoingBolts) this.countdown = Math.max(0, this.countdown - step);
         if (allowSpawn && !outgoingBolts && this.countdown <= EPSILON && !spawned) {
           this.spawn(this.playerEnd);
           spawned = true;
@@ -348,6 +352,7 @@ export class AlienRaiders {
       const [x, y, z] = formation[i]!;
       offset.set(x!, y!, z!);
       craft.position.set(player.x + offset.x, player.y + offset.y, -110 + offset.z);
+      this.clampCraft(craft);
       craft.rotation.set(0, 0, 0);
       craft.visible = active;
     }
@@ -360,6 +365,12 @@ export class AlienRaiders {
     this.hitFlash = 0;
     this.phase = 'approach';
     this.timer = 0;
+  }
+
+  private clampCraft(craft: THREE.Group): void {
+    // Formation offsets and drift must stay reachable by the player's straight-ahead shots.
+    craft.position.x = THREE.MathUtils.clamp(craft.position.x, -FLIGHT_BOUNDS.x, FLIGHT_BOUNDS.x);
+    craft.position.y = THREE.MathUtils.clamp(craft.position.y, -FLIGHT_BOUNDS.y, FLIGHT_BOUNDS.y);
   }
 
   private addImpact(position: THREE.Vector3, color: THREE.ColorRepresentation): void {
@@ -399,6 +410,7 @@ export class AlienRaiders {
           craft.rotation.x = THREE.MathUtils.lerp(craft.rotation.x, 0.08, Math.min(1, dt * 5));
           craft.position.x += Math.sin(this.motionTime * 1.35 + i * 1.71) * dt * 0.55;
           craft.position.y += Math.sin(this.motionTime * 1.9 + i * 2.37) * dt * 0.35;
+          this.clampCraft(craft);
         }
       } else {
         for (let i = 0; i < this.activeCraftCount; i++) {

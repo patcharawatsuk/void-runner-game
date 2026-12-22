@@ -1,4 +1,6 @@
 import { FIELD_INFO, FIELD_PATTERNS, type FieldPattern } from './FieldPatterns.ts';
+import { STAGE_HAZARDS } from './StageHazards.ts';
+import type { JourneyZone } from './journey.ts';
 
 export type EncounterPhase = 'CRUISE' | 'WARNING' | 'FIELD' | 'CLEARING' | 'RECOVERY';
 export type SpawnMode = 'normal' | 'warning' | 'field' | 'clearing' | 'recovery';
@@ -19,6 +21,13 @@ export class EncounterDirector {
   cleanCompleted = 0;
   private clean = true;
   private readonly random: () => number;
+  private stage: JourneyZone['name'] | null = null;
+
+  setStage(stage: JourneyZone['name']): void {
+    if (this.stage === stage) return;
+    this.stage = stage;
+    this.patterns = [];
+  }
 
   constructor(random: () => number = Math.random) {
     this.random = random;
@@ -31,8 +40,9 @@ export class EncounterDirector {
   get fieldHint(): string { return FIELD_INFO[this.pattern].hint; }
 
   private choosePattern(): void {
-    if (this.patterns.length === 0) this.patterns = [...FIELD_PATTERNS];
-    const choices = this.patterns.filter(pattern => pattern !== this.previousPattern);
+    if (this.patterns.length === 0) this.patterns = [...(this.stage ? STAGE_HAZARDS[this.stage].patterns : FIELD_PATTERNS)];
+    const alternatives = this.patterns.filter(pattern => pattern !== this.previousPattern);
+    const choices = alternatives.length ? alternatives : this.patterns;
     this.pattern = choices[Math.min(choices.length - 1, Math.floor(this.random() * choices.length))]!;
     this.patterns.splice(this.patterns.indexOf(this.pattern), 1);
     this.previousPattern = this.pattern;

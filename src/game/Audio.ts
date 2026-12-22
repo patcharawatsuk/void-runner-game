@@ -1,3 +1,11 @@
+type Sample = 'horizon' | 'broken' | 'alien';
+
+const sampleUrls: Record<Sample, URL> = {
+  horizon: new URL('../asset/event-horizon.mp3', import.meta.url),
+  broken: new URL('../asset/broken.mp3', import.meta.url),
+  alien: new URL('../asset/star-ship-explode.mp3', import.meta.url),
+};
+
 export class Audio {
   muted = false;
   private context: AudioContext | null = null;
@@ -8,6 +16,15 @@ export class Audio {
   private engineFilter: BiquadFilterNode | null = null;
   private masterVolume = 1;
   private voices = new Map<AudioScheduledSourceNode, () => void>();
+  private shotBuffer: AudioBuffer | null = null;
+  private shotLoading: Promise<void> | null = null;
+  private shotRequest: AbortController | null = null;
+  private samples = new Map<Sample, AudioBuffer>();
+  private sampleLoads = new Map<Sample, Promise<void>>();
+  private sampleRequests = new Set<AbortController>();
+  private horizonActive = false;
+  private horizonSource: AudioBufferSourceNode | null = null;
+  private suspended = true;
 
   constructor() {
     try {
@@ -46,6 +63,10 @@ export class Audio {
     try {
       if (!this.context) {
         this.context = new AudioContext();
+        this.context.onstatechange = () => {
+          if (this.context?.state !== 'running') this.stopVoices();
+          this.syncHorizon();
+        };
         this.master = this.context.createGain();
         this.master.gain.value = this.muted ? 0 : 0.65 * this.masterVolume;
         const compressor = this.compressor = this.context.createDynamicsCompressor();
@@ -66,7 +87,17 @@ export class Audio {
         this.engine.connect(filter).connect(this.engineGain).connect(this.master);
         this.engine.start();
       }
-      await this.context.resume();
+      const context = this.context;
+      this.suspended = false;
+      await Promise.all([
+        context.resume().then(() => {
+          if (this.context !== context) return;
+          if (this.suspended) void context.suspend().catch(() => undefined);
+          this.syncHorizon();
+        }),
+        this.loadShot(context),
+        ...(['horizon', 'broken', 'alien'] as const).map(sample => this.loadSample(sample, context)),
+      ]);
     } catch {
       // Audio is optional when autoplay or device policies prevent it.
     }
@@ -75,6 +106,8 @@ export class Audio {
   toggle(): boolean {
     this.muted = !this.muted;
     this.updateMaster();
+    if (this.muted) this.stopVoices();
+    this.syncHorizon();
     return this.muted;
   }
 
@@ -84,9 +117,121 @@ export class Audio {
     this.engine.frequency.setTargetAtTime(38 + speed * 0.65, this.context.currentTime, 0.15);
   }
 
+  private loadShot(context: AudioContext): Promise<void> {
+    if (this.shotLoading) return this.shotLoading;
+    const request = this.shotRequest = new AbortController();
+    this.shotLoading = (async () => {
+      try {
+        const response = await fetch(new URL('../asset/gun-shot-v1.mp3', import.meta.url), { signal: request.signal });
+        if (!response.ok) return;
+        const buffer = await context.decodeAudioData(await response.arrayBuffer());
+        if (this.context === context && !request.signal.aborted) this.shotBuffer = buffer;
+      } catch {
+        // Keep the synthesized fallback if loading or decoding is unavailable.
+      }
+    })();
+    return this.shotLoading;
+  }
+
   fire(): void {
+    if (!this.canPlay()) return;
+    if (this.context && this.master && this.shotBuffer) {
+      const source = this.context.createBufferSource();
+      source.buffer = this.shotBuffer;
+      const gain = this.context.createGain();
+      gain.gain.value = 0.65;
+      source.connect(gain).connect(this.master);
+      this.trackVoice(source, [gain]);
+      source.start(this.context.currentTime);
+      source.stop(this.context.currentTime + this.shotBuffer.duration);
+      return;
+    }
     this.tone(1450, 180, 0.14, 'triangle', 0.2);
     this.tone(180, 65, 0.08, 'sine', 0.12);
+  }
+
+  private canPlay(): boolean {
+    return !!this.context && this.context.state === 'running' && !this.suspended && !this.muted;
+  }
+
+  private loadSample(sample: Sample, context: AudioContext): Promise<void> {
+    const pending = this.sampleLoads.get(sample);
+    if (pending) return pending;
+    const request = new AbortController();
+    this.sampleRequests.add(request);
+    const loading = (async () => {
+      try {
+        const response = await fetch(sampleUrls[sample], { signal: request.signal });
+        if (!response.ok || request.signal.aborted) return;
+        const buffer = await context.decodeAudioData(await response.arrayBuffer());
+        if (this.context !== context || request.signal.aborted) return;
+        this.samples.set(sample, buffer);
+        if (sample === 'horizon') this.syncHorizon();
+      } catch {
+        // Failed samples remain optional; one-shot effects use their synthesis fallback.
+      } finally {
+        this.sampleRequests.delete(request);
+      }
+    })();
+    this.sampleLoads.set(sample, loading);
+    return loading;
+  }
+
+  private playSample(sample: Sample, volume: number): boolean {
+    const buffer = this.samples.get(sample);
+    const context = this.context;
+    if (!buffer || !context || !this.master || !this.canPlay()) return false;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const gain = context.createGain();
+    gain.gain.value = volume;
+    source.connect(gain).connect(this.master);
+    this.trackVoice(source, [gain]);
+    source.start(context.currentTime);
+    source.stop(context.currentTime + buffer.duration);
+    return true;
+  }
+
+  /** Desired black-hole ambience; resumes after unlock/unmute only while still active. */
+  horizon(active: boolean): void {
+    this.horizonActive = active;
+    this.syncHorizon();
+  }
+
+  private syncHorizon(): void {
+    const buffer = this.samples.get('horizon');
+    const context = this.context;
+    if (!this.horizonActive || !this.canPlay() || !buffer || !context || !this.master) {
+      this.stopHorizon();
+      return;
+    }
+    if (this.horizonSource) return;
+    const source = this.horizonSource = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(this.master);
+    source.onended = () => {
+      source.onended = null;
+      source.disconnect();
+      if (this.horizonSource === source) this.horizonSource = null;
+    };
+    source.start(context.currentTime);
+  }
+
+  private stopHorizon(): void {
+    const source = this.horizonSource;
+    if (!source) return;
+    this.horizonSource = null;
+    source.onended = null;
+    try { source.stop(); } catch { /* The context may already be closed. */ }
+    source.disconnect();
+  }
+
+  /** Plays immediately when ready, never queues an explosion behind a sample load. */
+  alienDestroyed(): void {
+    if (!this.canPlay() || this.playSample('alien', 0.7)) return;
+    this.tone(130, 35, 0.4, 'triangle', 0.3);
+    this.debris(0.35, 2400, 300, 0.3);
   }
 
   pickup(multiplier: number): void {
@@ -116,8 +261,9 @@ export class Audio {
     this.tone(1310, 990, 0.12, 'sine', 0.08);
   }
 
-  /** Material-specific destruction, without stopping the ship's engine. */
+  /** Obstacle sample with material-specific fallback; preserves the ship's engine. */
   shatter(kind: 'asteroid' | 'ice' | 'comet' | 'metal'): void {
+    if (!this.canPlay() || this.playSample('broken', 0.7)) return;
     if (kind === 'metal') {
       this.tone(180, 60, 0.24, 'triangle', 0.2);
       this.debris(0.25, 4200, 850, 0.25);
@@ -139,7 +285,7 @@ export class Audio {
 
   private debris(duration: number, start: number, end: number, volume: number): void {
     const context = this.context;
-    if (!context || !this.master) return;
+    if (!context || !this.master || !this.canPlay()) return;
     const now = context.currentTime;
     const buffer = context.createBuffer(1, Math.floor(context.sampleRate * duration), context.sampleRate);
     const data = buffer.getChannelData(0);
@@ -172,6 +318,10 @@ export class Audio {
   }
 
   private trackVoice(source: AudioScheduledSourceNode, nodes: AudioNode[]): void {
+    if (this.voices.size >= 24) {
+      const oldest = this.voices.keys().next().value;
+      if (oldest) this.stopVoice(oldest);
+    }
     const cleanup = () => {
       source.onended = null;
       source.disconnect();
@@ -183,7 +333,7 @@ export class Audio {
   }
 
   private tone(start: number, end: number, duration: number, type: OscillatorType, volume: number): void {
-    if (!this.context || !this.master) return;
+    if (!this.context || !this.master || !this.canPlay()) return;
     const now = this.context.currentTime;
     const oscillator = this.context.createOscillator();
     const gain = this.context.createGain();
@@ -197,15 +347,35 @@ export class Audio {
     oscillator.stop(now + duration);
   }
 
+  private stopVoice(source: AudioScheduledSourceNode): void {
+    try { source.stop(); } catch { /* The voice may already have ended. */ }
+    this.voices.get(source)?.();
+  }
+
+  private stopVoices(): void {
+    for (const source of this.voices.keys()) this.stopVoice(source);
+  }
+
   suspend(): void {
+    this.suspended = true;
+    this.stopHorizon();
+    this.stopVoices();
     if (this.context) void this.context.suspend().catch(() => undefined);
   }
 
   dispose(): void {
-    for (const [source, cleanup] of this.voices) {
-      source.stop();
-      cleanup();
-    }
+    this.suspended = true;
+    this.horizonActive = false;
+    this.stopHorizon();
+    for (const request of this.sampleRequests) request.abort();
+    this.sampleRequests.clear();
+    this.sampleLoads.clear();
+    this.samples.clear();
+    this.shotRequest?.abort();
+    this.shotRequest = null;
+    this.shotLoading = null;
+    this.shotBuffer = null;
+    this.stopVoices();
     this.engine?.stop();
     this.engine?.disconnect();
     this.engineFilter?.disconnect();
@@ -213,7 +383,10 @@ export class Audio {
     this.master?.disconnect();
     this.compressor?.disconnect();
     this.compressor = null;
-    if (this.context) void this.context.close().catch(() => undefined);
+    if (this.context) {
+      this.context.onstatechange = null;
+      void this.context.close().catch(() => undefined);
+    }
     this.context = null;
     this.master = null;
     this.engine = null;

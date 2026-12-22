@@ -3,6 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fieldRow, type FieldPattern, type HazardKind } from './FieldPatterns.ts';
 import type { DebrisImpact } from './DebrisEffects';
 import type { SpawnMode } from './EncounterDirector';
+import { STAGE_HAZARDS, stageHazard } from './StageHazards.ts';
+import type { JourneyZone } from './journey.ts';
 
 type ObstacleKind = HazardKind | 'core';
 type NaturalKind = 'asteroid' | 'ice' | 'comet' | 'metallic-asteroid' | 'meteoroid';
@@ -348,6 +350,9 @@ export class ObstacleManager {
   private fieldInterval = 1.6;
   private recoveryX = 0;
   private recoveryY = 0;
+  private stage: JourneyZone['name'] | null = null;
+
+  setStage(stage: JourneyZone['name']): void { this.stage = stage; }
 
   get hazardsRemain(): boolean { return this.pool.some(item => item.active && item.kind !== 'core'); }
 
@@ -650,7 +655,7 @@ export class ObstacleManager {
           : roll < 0.94 ? 'astronaut-equipment'
           : roll < 0.97 ? 'micro-debris'
           : 'ice';
-        this.spawn(kind);
+        this.spawn(playing && this.stage ? stageHazard(this.stage, roll) : kind);
         if (Math.random() < 0.6) this.spawn('core');
       }
       this.spawnCountdown += playing && this.spawnMode === 'field' ? this.fieldInterval : interval;
@@ -774,7 +779,7 @@ export class ObstacleManager {
   }
 
   private spawnFieldRow(): void {
-    const row = fieldRow(this.pattern, this.rowIndex++, this.corridorX, this.patternSeed);
+    const row = fieldRow(this.pattern, this.rowIndex++, this.corridorX, this.patternSeed, this.stage ? STAGE_HAZARDS[this.stage].kinds : undefined);
     this.fieldInterval = row.interval;
     for (const hazard of row.hazards) {
       const item = this.spawn(hazard.kind);
