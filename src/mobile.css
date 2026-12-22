@@ -56,7 +56,7 @@
   .touch-device .pause-screen { padding-top: calc(var(--safe-top) + 88px); }
 }
 
-@media (orientation: landscape) and (max-height: 600px) {
+@media (orientation: landscape) {
   .touch-device .topbar { height: 64px; padding-top: var(--safe-top); align-items: center; }
   .touch-device .topbar .brand { margin: 0; font-size: 12px; }
   .touch-device .topbar .volume-control { display: none; }
@@ -84,11 +84,11 @@
   .touch-device .ability-panel .energy-heading { font-size: 12px; }
   .touch-device .ability-panel meter { margin: 4px 0 8px; }
   .touch-device .ability-buttons button { min-height: 56px; font-size: 13px; }
-  .touch-device.playing .ability-panel ~ .zone-card { left: 0; bottom: 0; width: 150px; max-width: 150px!important; padding: 0; background: none; border: 0; }
+  .touch-device.playing .ability-panel ~ .zone-card { left: auto; right: 88px; top: 0; bottom: auto; width: 140px; max-width: 140px!important; padding: 0; background: none; border: 0; }
   .touch-device.playing .zone-card > :not(.read-fact) { display: none!important; }
   .touch-device .read-fact { min-height: 48px; margin: 0; font-size: 12px; }
   .touch-device .read-fact kbd { display: none; }
-  .touch-device .encounter-notices { top: var(--safe-top); left: 50%; width: calc(100% - 350px); max-width: 520px; transform: translateX(-50%); }
+  .touch-device .encounter-notices { top: var(--safe-top); left: calc(var(--safe-left) + 162px); right: calc(var(--safe-right) + 240px); width: auto; max-width: none; transform: none; }
   .touch-device .field-status, .touch-device .horizon-status, .touch-device .visitor-warning { font-size: 12px; padding: 6px 8px; }
   .touch-device .visitor-warning small { display: none; }
   .touch-device .stage-announcement { left: 175px; right: 260px; max-width: none; bottom: var(--safe-bottom); font-size: 11px; padding: 4px; }

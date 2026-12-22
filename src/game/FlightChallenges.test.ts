@@ -119,6 +119,79 @@ test('reusable collision outputs keep warp and normal pickups independent and cl
   manager.dispose();
 });
 
+test('core magnet gently pulls nearby energy and collects once at normal and warp speeds', () => {
+  const { manager, player, root } = fixture();
+  try {
+    manager.setEncounter('recovery', 0);
+    manager.update(2.3, 0, player);
+    manager.setEncounter('clearing', 0);
+    const core = root.children.find(child => child.visible && child.name === 'core')!;
+    for (const speed of [30, 75, 105, 262.5]) {
+      manager.setEncounter('recovery', 0);
+      manager.update(2, 0, player);
+      manager.setEncounter('clearing', 0);
+      const target = speed === 30 ? core : root.children.find(child => child.visible && child.name === 'core')!;
+      for (const other of root.children) if (other !== target) other.position.x = 100;
+      target.position.set(2.6, 0, -9);
+      const output = new ObstacleUpdate();
+      manager.update(1 / 60, speed, player, speed === 75, true, output);
+      assert.equal(output.pickups.length, 0);
+      assert.ok(target.position.x > 1.35 && target.position.x < 2.6, 'approach visibly instead of teleporting');
+      let pickups = 0;
+      for (let frame = 0; frame < 60; frame++) {
+        manager.update(1 / 60, speed, player, speed === 75, true, output);
+        pickups += output.pickups.length;
+      }
+      assert.equal(pickups, 1);
+      assert.equal(target.visible, false);
+    }
+  } finally { manager.dispose(); }
+});
+
+test('core magnet leaves distant cores and hazards alone and freezes with paused time', () => {
+  const { manager, player, root } = fixture();
+  try {
+    manager.setEncounter('recovery', 0);
+    manager.update(2.3, 0, player);
+    manager.setEncounter('clearing', 0);
+    const core = root.children.find(child => child.visible && child.name === 'core')!;
+    for (const [x, y, z] of [[3.1, 0, -5], [2.2, 2.2, -5], [2, 0, -11], [2, 0, 2]]) {
+      core.position.set(x!, y!, z!);
+      manager.update(0.05, 0, player);
+      assert.deepEqual(core.position.toArray(), [x, y, z]);
+    }
+    core.position.set(2, 0, -5);
+    manager.update(0, 30, player);
+    assert.deepEqual(core.position.toArray(), [2, 0, -5]);
+    manager.setEncounter('field', 0);
+    manager.update(3, 0, player);
+    manager.setEncounter('clearing', 0);
+    const hazard = root.children.find(child => child.visible && child.name !== 'core')!;
+    hazard.position.set(2, 0, -5);
+    manager.update(0.05, 0, player);
+    assert.deepEqual(hazard.position.toArray(), [2, 0, -5]);
+  } finally { manager.dispose(); }
+});
+
+test('core magnet is timestep independent and swept pickups survive long frames', () => {
+  const { manager, player, root } = fixture();
+  try {
+    manager.setEncounter('recovery', 0);
+    manager.update(2.3, 0, player);
+    manager.setEncounter('clearing', 0);
+    const core = root.children.find(child => child.visible && child.name === 'core')!;
+    core.position.set(2.8, 0, -9);
+    manager.update(0.1, 30, player);
+    const coarse = core.position.clone();
+    core.position.set(2.8, 0, -9);
+    for (let frame = 0; frame < 10; frame++) manager.update(0.01, 30, player);
+    assert.ok(core.position.distanceTo(coarse) < 1e-10);
+    core.position.set(2.6, 0, -9);
+    assert.equal(manager.update(0.5, 75, player, true).pickups.length, 1);
+    assert.equal(core.visible, false);
+  } finally { manager.dispose(); }
+});
+
 test('every field pattern reuses the pool, reserves a core path and drains before recovery', () => {
   const { manager, player, root } = fixture();
   for (const pattern of FIELD_PATTERNS) {

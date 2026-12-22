@@ -536,8 +536,11 @@ export class ObstacleManager {
     for (const item of this.pool) {
       if (!item.active) continue;
       const position = item.object.position;
+      const previousX = position.x;
+      const previousY = position.y;
       const previousZ = position.z;
       position.z += movement;
+      let collisionZ = position.z;
       // Spin only the nucleus: the decorative tail always trails travel along -Z.
       const rotation = item.kind === 'core' ? item.object.rotation : item.solid.rotation;
       rotation.x += item.spinX * dt;
@@ -551,6 +554,23 @@ export class ObstacleManager {
       }
       item.phase += dt * 2.8;
       if (item.kind === 'core') {
+        if (canCollide && playerPosition) {
+          const dx = playerPosition.x - position.x;
+          const dy = playerPosition.y - position.y;
+          const startZ = previousZ - playerPosition.z;
+          const endZ = position.z - playerPosition.z;
+          // Only nearby cores approach the ship; integrate time inside the depth window, including warp.
+          if (dx * dx + dy * dy <= 9 && startZ <= 1.35 && endZ >= -10) {
+            const activeTime = movement > 0
+              ? dt * Math.max(0, Math.min(endZ, 1.35) - Math.max(startZ, -10)) / movement
+              : dt;
+            const pull = 1 - Math.exp(-Math.max(9, speed * 0.09) * activeTime);
+            position.x += dx * pull;
+            position.y += dy * pull;
+            // Sweep only to the end of the pull, not along an artificial diagonal to far behind the ship.
+            collisionZ = Math.min(position.z, playerPosition.z + 1.35);
+          }
+        }
         item.object.scale.setScalar(1 + Math.sin(item.phase) * 0.08);
         const halo = item.object.getObjectByName('core-energy-halo');
         const orbit = item.object.getObjectByName('core-energy-orbit');
@@ -571,8 +591,8 @@ export class ObstacleManager {
       if (canCollide && playerPosition) {
         const previous = this.previousPlayerValid ? this.previousPlayer : playerPosition;
         const distanceSquared = sweptDistanceSquared(
-          previous.x - position.x, previous.y - position.y, previous.z - previousZ,
-          playerPosition.x - position.x, playerPosition.y - position.y, playerPosition.z - position.z,
+          previous.x - previousX, previous.y - previousY, previous.z - previousZ,
+          playerPosition.x - position.x, playerPosition.y - position.y, playerPosition.z - collisionZ,
         );
         const hitRadius = item.kind === 'core' ? 1.35 : item.radius + PLAYER_RADIUS;
         if (distanceSquared <= hitRadius * hitRadius) {

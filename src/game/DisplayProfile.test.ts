@@ -4,8 +4,9 @@ import { displayProfile } from './DisplayProfile.ts';
 
 test('touch displays cap DPR and physical pixels without reducing desktop resolution', () => {
   const phone = displayProfile(true, 844, 390, 3);
-  assert.equal(phone.pixelRatio, 1.25);
-  assert.equal(phone.bloomRatio, 0.75);
+  assert.equal(phone.pixelRatio, 1.5);
+  assert.equal(phone.bloomRatio, 0.5);
+  assert.ok(844 * 390 * phone.pixelRatio ** 2 <= 1_500_000);
   assert.equal(phone.portrait, false);
   const tablet = displayProfile(true, 2732, 2048, 2);
   assert.ok(2732 * 2048 * tablet.pixelRatio ** 2 <= 1_500_001);

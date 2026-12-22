@@ -41,7 +41,7 @@ const copy: readonly [string, string, string][] = [
   ['.briefing-item:nth-child(1) h2', 'ควบคุมยาน', 'TAKE CONTROL'],
   ['.briefing-item:nth-child(1) p', '<kbd>WASD</kbd> / ลูกศร · เลื่อนเมาส์ · จอสัมผัสแตะฝั่งซ้ายแล้วโยกจอยค้าง ปล่อยเพื่อหยุด', '<kbd>WASD</kbd> / arrows · Move mouse · Touch the left half and hold the stick to steer; release to stop'],
   ['.briefing-item:nth-child(2) h2', 'หาเส้นทางของคุณ', 'FIND YOUR FLOW'],
-  ['.briefing-item:nth-child(2) p', 'ต่อคอมโบภายใน 5 วินาที · ตามคอร์ผ่านหิน ผลึก อุกกาบาตโลหะ ดาวหาง และซากโคจร', 'Chain actions within 5s · Follow cores through rocks, crystals, metal asteroids, comets and orbital debris'],
+  ['.briefing-item:nth-child(2) p', 'ต่อคอมโบภายใน 5 วินาที · บินเฉียดคอร์เพื่อให้แม่เหล็กอ่อน ๆ ดูดเข้าหายาน ได้ +25 พลังงาน · ยังต้องหลบสิ่งกีดขวาง', 'Chain actions within 5s · Fly near cores for a gentle magnetic pull and +25 energy · Keep dodging obstacles'],
   ['.briefing-item:nth-child(3) h2', 'ยิงและหลบหนี', 'FIRE & ESCAPE'],
   ['.briefing-item:nth-child(3) p', 'กด Space / FIRE ค้าง · เอเลี่ยนยิงรัว กระจาย 3 ทิศ และกวาดยิง · ยิงสวน 4 นัด +300 · คลิกขวา / WARP เพื่อหนี', 'Hold Space / FIRE · Raiders unleash bursts, 3-way spreads & sweeps · Hit 4 times for +300 · Right click / WARP to escape'],
   ['.score-panel > .micro-label', 'คะแนนภารกิจ', 'MISSION SCORE'],
